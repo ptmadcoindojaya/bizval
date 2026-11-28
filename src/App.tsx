@@ -66,6 +66,7 @@ export default function App() {
   const [activeProjectId, setActiveProjectId] = useState<string>('');
   const [activeSection, setActiveSection] = useState<WorkspaceSection>('identity');
   const [activeStage, setActiveStage] = useState<AgentStageId>(1);
+  const [isSidebarVisible, setIsSidebarVisible] = useState(true);
 
   const [stageReviews, setStageReviews] = useState<Partial<Record<AgentStageId, StageAgentReview>>>({});
   const [chatMessages, setChatMessages] = useState<AgentChatMessage[]>([]);
@@ -490,7 +491,12 @@ export default function App() {
 
   return (
     <div className="min-h-screen flex bg-slate-50 text-slate-900 print-shell">
-      <div className="no-print flex shrink-0">
+      <div
+        aria-hidden={!isSidebarVisible}
+        className={`no-print flex shrink-0 overflow-hidden transition-[width,opacity] duration-200 ease-in-out ${
+          isSidebarVisible ? 'w-64 opacity-100' : 'w-0 opacity-0 pointer-events-none'
+        }`}
+      >
         <Sidebar
           session={session}
           projects={projects}
@@ -520,6 +526,8 @@ export default function App() {
             activeSection={activeSection}
             activeStage={activeStage}
             savedJustNow={savedJustNow}
+            isSidebarVisible={isSidebarVisible}
+            onToggleSidebar={() => setIsSidebarVisible((prev) => !prev)}
             onSaveNow={handleSaveExplicit}
             onExportJson={handleExportProjectJson}
             onImportJsonFile={handleImportProjectJsonFile}
@@ -560,7 +568,9 @@ export default function App() {
           <main className="flex-1 min-w-0 overflow-y-auto p-6 lg:p-8 print-main">
             <div
               key={`${session.userId}-${activeProject?.id ?? 'empty'}-${importEpoch}`}
-              className="max-w-5xl mx-auto print-container"
+              className={`${
+                isSidebarVisible ? 'max-w-5xl' : 'max-w-7xl'
+              } mx-auto transition-[max-width] duration-200 ease-in-out print-container`}
             >
               {activeSection === 'users' && (
                 <UserManagementView session={session} onUsersChanged={bumpLogs} />

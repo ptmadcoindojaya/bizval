@@ -1,5 +1,12 @@
 import React, { useRef } from 'react';
-import { Save, Check, Download, Upload } from 'lucide-react';
+import {
+  Save,
+  Check,
+  Download,
+  Upload,
+  PanelLeftClose,
+  PanelLeftOpen,
+} from 'lucide-react';
 import { AgentStageId, STAGE_DEFINITIONS } from '../types/agent';
 import { WorkspaceSection } from './Sidebar';
 
@@ -9,6 +16,8 @@ interface TopHeaderProps {
   activeSection: WorkspaceSection;
   activeStage: AgentStageId;
   savedJustNow: boolean;
+  isSidebarVisible: boolean;
+  onToggleSidebar: () => void;
   onSaveNow: () => void;
   onExportJson: () => void;
   onImportJsonFile: (file: File) => void;
@@ -20,6 +29,8 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   activeSection,
   activeStage,
   savedJustNow,
+  isSidebarVisible,
+  onToggleSidebar,
   onSaveNow,
   onExportJson,
   onImportJsonFile,
@@ -48,12 +59,28 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
 
   return (
     <header className="h-14 px-4 sm:px-6 bg-white border-b border-slate-200 flex items-center justify-between gap-4 sticky top-0 z-20">
-      <div className="flex items-center gap-2 text-xs text-slate-500 min-w-0">
-        <span className="font-medium text-slate-800 truncate max-w-[180px] sm:max-w-[220px]">
-          {hasActiveProject ? companyName || 'Kasus Penilaian' : 'Belum Ada Kasus Aktif'}
-        </span>
-        <span aria-hidden="true">/</span>
-        <span className="text-slate-900 font-medium truncate">{currentCrumb}</span>
+      <div className="flex items-center gap-2.5 text-xs text-slate-500 min-w-0">
+        <button
+          type="button"
+          onClick={onToggleSidebar}
+          aria-label={isSidebarVisible ? 'Sembunyikan Navigasi' : 'Tampilkan Navigasi'}
+          aria-expanded={isSidebarVisible}
+          title={isSidebarVisible ? 'Sembunyikan Navigasi' : 'Tampilkan Navigasi'}
+          className="p-1.5 text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 rounded-md transition-colors shrink-0 cursor-pointer inline-flex items-center justify-center"
+        >
+          {isSidebarVisible ? (
+            <PanelLeftClose className="w-4 h-4" />
+          ) : (
+            <PanelLeftOpen className="w-4 h-4 text-blue-700" />
+          )}
+        </button>
+        <div className="flex items-center gap-2 min-w-0">
+          <span className="font-medium text-slate-800 truncate max-w-[180px] sm:max-w-[220px]">
+            {hasActiveProject ? companyName || 'Kasus Penilaian' : 'Belum Ada Kasus Aktif'}
+          </span>
+          <span aria-hidden="true">/</span>
+          <span className="text-slate-900 font-medium truncate">{currentCrumb}</span>
+        </div>
       </div>
 
       <div className="flex items-center gap-2 shrink-0">
