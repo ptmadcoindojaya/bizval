@@ -3,6 +3,7 @@ import { Lock, ShieldCheck, ArrowRight, Eye, EyeOff } from 'lucide-react';
 import { loginLocalUser } from '../storage/localAuthStore';
 import { SessionMetadata } from '../types/auth';
 import { STAGE_DEFINITIONS } from '../types/agent';
+import { BizvalLogo } from './common/BizvalLogo';
 
 interface LoginViewProps {
   onLoginSuccess: (session: SessionMetadata) => void;
@@ -39,10 +40,8 @@ export const LoginView: React.FC<LoginViewProps> = ({ onLoginSuccess }) => {
       <div className="lg:col-span-7 bg-slate-900 text-slate-100 p-8 sm:p-12 lg:p-16 flex flex-col justify-between border-b lg:border-b-0 lg:border-r border-slate-800">
         <div>
           <div className="flex items-center gap-3 mb-12">
-            <div className="w-9 h-9 rounded-md bg-blue-600 flex items-center justify-center text-white font-semibold text-sm tracking-tight">
-              VP
-            </div>
-            <span className="text-lg font-semibold tracking-tight text-white">ValuasiPajak</span>
+            <BizvalLogo size="md" surface="dark" />
+            <span className="text-lg font-semibold tracking-tight text-white">Bizval</span>
           </div>
 
           <h1 className="text-3xl sm:text-4xl font-semibold tracking-tight text-white leading-tight max-w-xl mb-5">

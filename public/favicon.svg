@@ -1,0 +1,20 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32" fill="none">
+  <defs>
+    <linearGradient id="bizval-bg" x1="2" y1="2" x2="30" y2="30" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#3B82F6" />
+      <stop offset="52%" stop-color="#2563EB" />
+      <stop offset="100%" stop-color="#4338CA" />
+    </linearGradient>
+    <linearGradient id="bizval-accent" x1="7" y1="23" x2="25" y2="8" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#BAE6FD" />
+      <stop offset="100%" stop-color="#FFFFFF" />
+    </linearGradient>
+  </defs>
+  <rect width="32" height="32" rx="7" fill="url(#bizval-bg)" />
+  <path d="M0 7C0 3.134 3.134 0 7 0H25L0 17V7Z" fill="#FFFFFF" fill-opacity="0.09" />
+  <rect x="7" y="18" width="4" height="7" rx="1.2" fill="#BFDBFE" fill-opacity="0.92" />
+  <rect x="14" y="14" width="4" height="11" rx="1.2" fill="#E0F2FE" />
+  <rect x="21" y="10" width="4" height="15" rx="1.2" fill="#FFFFFF" />
+  <path d="M8.5 14.5L15.5 9.5L23.5 6.5" stroke="url(#bizval-accent)" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round" />
+  <path d="M20.2 6.1L24 6.3L22.7 9.8" stroke="#FFFFFF" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+</svg>

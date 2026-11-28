@@ -479,7 +479,7 @@ export default function App() {
   if (booting) {
     return (
       <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-600">
-        Memuat ruang kerja lokal ValuasiPajak...
+        Memuat ruang kerja lokal Bizval...
       </div>
     );
   }

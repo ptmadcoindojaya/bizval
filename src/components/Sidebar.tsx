@@ -11,6 +11,7 @@ import {
 import { AgentStageId, STAGE_DEFINITIONS } from '../types/agent';
 import { SessionMetadata } from '../types/auth';
 import { ValuationProject } from '../types/valuation';
+import { BizvalLogo } from './common/BizvalLogo';
 
 export type WorkspaceSection = 'identity' | 'stage' | 'users' | 'logs';
 
@@ -56,11 +57,9 @@ export const Sidebar: React.FC<SidebarProps> = ({
     <aside className="w-64 shrink-0 bg-white border-r border-slate-200 flex flex-col h-screen sticky top-0">
       {/* Brand Header */}
       <div className="h-14 px-5 border-b border-slate-200 flex items-center gap-2.5">
-        <div className="w-7 h-7 rounded bg-blue-700 text-white text-xs font-semibold flex items-center justify-center shrink-0">
-          VP
-        </div>
+        <BizvalLogo size="sm" surface="light" />
         <span className="font-semibold text-slate-900 tracking-tight whitespace-nowrap">
-          ValuasiPajak
+          Bizval
         </span>
       </div>
 
