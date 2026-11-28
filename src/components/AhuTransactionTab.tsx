@@ -14,6 +14,7 @@ import {
   Plus,
   Printer,
   Save,
+  Send,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -120,6 +121,8 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
   const [syncShareStructure, setSyncShareStructure] = useState(true);
   const [syncTaxpayer, setSyncTaxpayer] = useState(true);
   const [selectedTransferorId, setSelectedTransferorId] = useState<string>('');
+  const [syncInlineFeedback, setSyncInlineFeedback] = useState<string | null>(null);
+  const syncFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rowNameInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const ahuJsonFileInputRef = useRef<HTMLInputElement | null>(null);
 
@@ -458,6 +461,26 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
     setTimeout(() => setSaveNotice(null), 4500);
   };
 
+  useEffect(() => {
+    return () => {
+      if (syncFeedbackTimerRef.current) {
+        clearTimeout(syncFeedbackTimerRef.current);
+      }
+    };
+  }, []);
+
+  const showSyncFeedback = (message: string) => {
+    setSaveNotice(message);
+    setSyncInlineFeedback(message);
+    if (syncFeedbackTimerRef.current) {
+      clearTimeout(syncFeedbackTimerRef.current);
+    }
+    syncFeedbackTimerRef.current = setTimeout(() => {
+      setSyncInlineFeedback(null);
+      syncFeedbackTimerRef.current = null;
+    }, 5000);
+  };
+
   const handleExecuteOptInIdentitySync = () => {
     if (!onSyncIdentityFromAhu) return;
     if (!syncObjectIdentity && !syncShareStructure && !syncTaxpayer) return;
@@ -472,10 +495,25 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
     if (syncTaxpayer && identitySyncPayload.transferor) {
       syncedParts.push(`Identitas Wajib Pajak (${identitySyncPayload.transferor.nama})`);
     }
-    setSaveNotice(
+    showSyncFeedback(
       `Sinkronisasi opt-in berhasil diterapkan ke Tab Identitas Wajib Pajak & Objek: ${syncedParts.join(', ')}.`
     );
-    setTimeout(() => setSaveNotice(null), 5000);
+  };
+
+  const handleQuickSyncTaxpayerOnly = () => {
+    if (!onSyncIdentityFromAhu || !identitySyncPayload.transferor) return;
+    const transferor = identitySyncPayload.transferor;
+    const absShares = Math.abs(
+      identitySyncPayload.sharesOwnedOrTransferred ?? transferor.deltaShares ?? 0
+    );
+    onSyncIdentityFromAhu(identitySyncPayload, {
+      syncObjectIdentity: false,
+      syncShareStructure: false,
+      syncTaxpayer: true,
+    });
+    showSyncFeedback(
+      `Data Wajib Pajak (Pengalih) "${transferor.nama}" beserta ${formatAhuInt(absShares) || '0'} lembar saham dialihkan berhasil dikirim ke Tab Identitas Wajib Pajak & Objek (Identitas Objek, Saham Beredar, dan Nilai Nominal tidak diubah).`
+    );
   };
 
   const handleAhuJsonFileSelected = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -1177,31 +1215,44 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
             </label>
 
             <div className="p-3 rounded-md border border-slate-200 bg-slate-50/60 space-y-2">
-              <label className="flex items-start gap-2.5 cursor-pointer">
-                <input
-                  type="checkbox"
-                  checked={syncTaxpayer && Boolean(identitySyncPayload.transferor)}
+              <div className="flex items-start justify-between gap-2">
+                <label className="flex items-start gap-2.5 min-w-0 flex-1 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={syncTaxpayer && Boolean(identitySyncPayload.transferor)}
+                    disabled={!identitySyncPayload.transferor}
+                    onChange={(e) => setSyncTaxpayer(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600 disabled:opacity-40 shrink-0"
+                  />
+                  <div className="space-y-0.5 min-w-0">
+                    <div className="font-semibold text-slate-900">Wajib Pajak (Pengalih)</div>
+                    {identitySyncPayload.transferor ? (
+                      <div className="text-[11px] text-slate-600 truncate">
+                        {identitySyncPayload.transferor.nama} (
+                        <span className="num">
+                          {formatAhuInt(identitySyncPayload.transferor.deltaShares)} lbr
+                        </span>
+                        )
+                      </div>
+                    ) : (
+                      <div className="text-[11px] text-slate-500">
+                        Tidak ada pihak berkurang lembar sahamnya pada pasangan akta ini
+                      </div>
+                    )}
+                  </div>
+                </label>
+
+                <button
+                  type="button"
+                  onClick={handleQuickSyncTaxpayerOnly}
                   disabled={!identitySyncPayload.transferor}
-                  onChange={(e) => setSyncTaxpayer(e.target.checked)}
-                  className="mt-0.5 h-4 w-4 rounded border-slate-300 text-blue-700 focus:ring-blue-600 disabled:opacity-40"
-                />
-                <div className="space-y-0.5 min-w-0">
-                  <div className="font-semibold text-slate-900">Wajib Pajak (Pengalih)</div>
-                  {identitySyncPayload.transferor ? (
-                    <div className="text-[11px] text-slate-600 truncate">
-                      {identitySyncPayload.transferor.nama} (
-                      <span className="num">
-                        {formatAhuInt(identitySyncPayload.transferor.deltaShares)} lbr
-                      </span>
-                      )
-                    </div>
-                  ) : (
-                    <div className="text-[11px] text-slate-500">
-                      Tidak ada pihak berkurang lembar sahamnya pada pasangan akta ini
-                    </div>
-                  )}
-                </div>
-              </label>
+                  title="Kirim hanya data Wajib Pajak (Pengalih) dan jumlah saham dialihkan ke Tab Identitas Wajib Pajak & Objek tanpa mengubah Identitas Objek atau Struktur Saham lainnya"
+                  className="px-2 py-1 text-[11px] font-medium text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 disabled:opacity-45 disabled:cursor-not-allowed rounded inline-flex items-center gap-1 whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  <Send className="w-3 h-3" />
+                  <span>Kirim ke Identitas WP</span>
+                </button>
+              </div>
 
               {identitySyncPayload.transferorCandidates.length > 1 && (
                 <select
@@ -1219,6 +1270,25 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
               )}
             </div>
           </div>
+
+          {syncInlineFeedback && (
+            <div
+              role="status"
+              className="p-2.5 rounded-md bg-emerald-50 border border-emerald-200 text-emerald-900 text-[11px] flex items-center justify-between gap-2"
+            >
+              <div className="flex items-center gap-2 min-w-0">
+                <CheckCircle2 className="w-3.5 h-3.5 text-emerald-700 shrink-0" />
+                <span>{syncInlineFeedback}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSyncInlineFeedback(null)}
+                className="text-emerald-700 hover:underline font-medium shrink-0 cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          )}
         </section>
       )}
 

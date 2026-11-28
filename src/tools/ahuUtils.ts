@@ -2558,6 +2558,25 @@ export function buildAhuIdentitySyncPayload(params: {
     formatAhuDateToDdMmYyyy(ahuData.tanggalAkta1) ||
     formatAhuDateToDdMmYyyy(meta?.tanggalSk2 || '');
 
+  // Kumpulkan fallback NIK dari profil AHU (jika tersedia di memori dan NPWP kosong)
+  const nikByName = new Map<string, string>();
+  if (profile) {
+    const collectNik = (recs: Array<{ nama: string; nik: string }>) => {
+      for (const r of recs) {
+        const cleanNik = cleanAhuDashString(r.nik);
+        if (!cleanNik) continue;
+        const nKey = normalizePersonKey(r.nama);
+        if (nKey && !nikByName.has(nKey)) {
+          nikByName.set(nKey, cleanNik);
+        }
+      }
+    };
+    collectNik(profile.currentRecords);
+    for (const tx of profile.transactions) {
+      collectNik(tx.records);
+    }
+  }
+
   // Kandidat pihak pengalih (pemegang saham yang berkurang lembar sahamnya pada Akta 1 -> Akta 2)
   const transferorCandidates: AhuTransferorCandidate[] = (ahuData.shareholders || [])
     .map((row) => {
@@ -2566,19 +2585,23 @@ export function buildAhuIdentitySyncPayload(params: {
       const delta = s1 - s2;
       const nama = (row.nama_pemegang_saham || '').trim();
       const isCorporate = /^(pt|cv|ud|yayasan|koperasi|firma)\b/i.test(nama);
+      const rawNpwp = (row.npwp || '').trim();
+      const resolvedNpwpOrNik = rawNpwp || nikByName.get(normalizePersonKey(nama)) || '';
       return {
         id: row.id,
         nama,
-        npwp: (row.npwp || '').trim(),
+        npwp: resolvedNpwpOrNik,
         alamat: (row.alamat || '').trim(),
-        deltaShares: delta,
+        deltaShares: Math.abs(delta),
         sharesBefore: s1,
         sharesAfter: s2,
         isCorporate,
+        _rawDelta: delta,
       };
     })
-    .filter((c) => c.nama && c.deltaShares > 0)
-    .sort((a, b) => b.deltaShares - a.deltaShares);
+    .filter((c) => c.nama && c._rawDelta > 0)
+    .sort((a, b) => b.deltaShares - a.deltaShares)
+    .map(({ _rawDelta: _, ...cand }) => cand);
 
   const chosenTransferor =
     (selectedTransferorId

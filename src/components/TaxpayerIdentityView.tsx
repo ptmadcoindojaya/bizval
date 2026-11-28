@@ -616,11 +616,16 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
         nextMetadata.taxpayerName = payload.transferor.nama;
         if (payload.transferor.npwp) nextMetadata.taxpayerNpwp = payload.transferor.npwp;
         if (payload.transferor.alamat) nextMetadata.taxpayerAddress = payload.transferor.alamat;
-        if (payload.sharesOwnedOrTransferred && payload.sharesOwnedOrTransferred > 0) {
-          nextMetadata.sharesOwnedOrTransferred = payload.sharesOwnedOrTransferred;
+        const absTransferredShares = Math.abs(
+          payload.sharesOwnedOrTransferred ??
+            payload.transferor.deltaShares ??
+            0
+        );
+        if (absTransferredShares > 0) {
+          nextMetadata.sharesOwnedOrTransferred = absTransferredShares;
           nextStage5Inputs = {
             ...nextStage5Inputs,
-            sharesTransferred: payload.sharesOwnedOrTransferred,
+            sharesTransferred: absTransferredShares,
           };
         }
         const inferredCat: TaxPayerCategory = payload.transferor.isCorporate
