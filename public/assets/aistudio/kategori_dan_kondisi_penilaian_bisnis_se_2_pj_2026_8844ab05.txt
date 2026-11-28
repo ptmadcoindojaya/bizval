@@ -1,0 +1,220 @@
+LAMPIRAN SURAT EDARAN DIREKTUR JENDERAL PAJAK
+NOMOR: SE-2/PJ/2026
+TANGGAL: 12 MARET 2026
+TENTANG: PEDOMAN PELAKSANAAN PENILAIAN UNTUK TUJUAN PERPAJAKAN
+
+KHUSUS OBJEK PENILAIAN: BISNIS (PENILAIAN BISNIS KRITERIA II)
+
+========================================================================
+I. KATEGORI OBJEK PENILAIAN BISNIS
+========================================================================
+1. Bisnis Kategori 1:
+   - Entitas bisnis; atau
+   - Penyertaan dalam perusahaan (saham).
+2. Bisnis Kategori 2:
+   - Instrumen keuangan.
+3. Bisnis Kategori 3:
+   - Kewajaran terhadap akun akuntansi yang terdapat dalam laporan keuangan yang terkait aset.
+
+========================================================================
+II. MATRIKS KONDISI TERKAIT OBJEK, PENDEKATAN PENILAIAN & DATA WAJIB
+========================================================================
+
+------------------------------------------------------------------------
+A. BISNIS KATEGORI 1 (Entitas Bisnis atau Penyertaan dalam Perusahaan / Saham)
+------------------------------------------------------------------------
+
+1. Bisnis Kategori 1 — Kondisi 1
+   - Pendekatan Penilaian: Pendekatan Aset
+   - Syarat / Kondisi Terkait Objek:
+     a. Merupakan perusahaan rintisan, perusahaan holding, perusahaan investasi, perusahaan menurun, atau pembubaran usaha; dan
+     b. Tersedia data rincian aset perusahaan.
+   - Rincian Data yang Dikumpulkan:
+     * Data Makro Ekonomi:
+       a. pertumbuhan ekonomi;
+       b. nilai tukar mata uang;
+       c. tingkat inflasi dan Produk Domestik Bruto (PDB); dan/atau
+       d. tingkat suku bunga.
+     * Data Sektor Industri:
+       - pertumbuhan sektor industri.
+     * Data Objek Penilaian:
+       a. data pendirian dan perubahan kepemilikan perusahaan;
+       b. data transaksi (pengalihan saham, aksi korporasi);
+       c. laporan keuangan historis tahunan atau interim termasuk rasio utama dan data statistiknya; dan/atau
+       d. data rincian aset perusahaan.
+
+2. Bisnis Kategori 1 — Kondisi 2
+   - Pendekatan Penilaian: Pendekatan Pasar
+   - Syarat / Kondisi Terkait Objek:
+     a. Terdapat data objek lain yang sebanding dan sejenis;
+     b. Merupakan perusahaan rintisan, perusahaan holding, perusahaan investasi, perusahaan menurun, atau pembubaran usaha; dan
+     c. Data rincian aset perusahaan tidak tersedia.
+   - Rincian Data yang Dikumpulkan:
+     * Data Makro Ekonomi:
+       a. pertumbuhan ekonomi;
+       b. nilai tukar mata uang;
+       c. tingkat inflasi dan Produk Domestik Bruto (PDB); dan/atau
+       d. tingkat suku bunga.
+     * Data Sektor Industri:
+       - pertumbuhan sektor industri.
+     * Data Objek Penilaian:
+       a. data pendirian dan perubahan kepemilikan perusahaan;
+       b. data transaksi (pengalihan saham, aksi korporasi); dan/atau
+       c. laporan keuangan historis tahunan atau interim termasuk rasio utama dan data statistiknya.
+
+3. Bisnis Kategori 1 — Kondisi 3
+   - Pendekatan Penilaian: Pendekatan Pendapatan
+   - Syarat / Kondisi Terkait Objek:
+     a. Merupakan perusahaan sedang tumbuh, pemecahan usaha, atau perusahaan stabil;
+     b. Terdapat laporan keuangan historis tahunan atau interim termasuk rasio utama dan data statistiknya; dan
+     c. Terdapat informasi keuangan prospektif yang dapat berupa anggaran, perkiraan, dan/atau proyeksi.
+   - Rincian Data yang Dikumpulkan:
+     * Data Makro Ekonomi:
+       a. nilai tukar mata uang;
+       b. tingkat inflasi dan Produk Domestik Bruto (PDB);
+       c. tingkat suku bunga;
+       d. country risk premium;
+       e. credit default spread; dan/atau
+       f. tingkat bebas risiko.
+     * Data Sektor Industri:
+       a. pertumbuhan sektor industri;
+       b. tingkat risiko pasar (risk premium market);
+       c. data risiko sistematis (beta); dan/atau
+       d. equity premium industri.
+     * Data Objek Penilaian:
+       a. data pendirian dan perubahan kepemilikan perusahaan;
+       b. data transaksi (pengalihan saham, aksi korporasi);
+       c. laporan keuangan historis tahunan atau interim termasuk rasio utama dan data statistiknya; dan/atau
+       d. informasi keuangan prospektif yang dapat berupa anggaran, perkiraan, dan/atau proyeksi.
+
+4. Bisnis Kategori 1 — Kondisi 4
+   - Pendekatan Penilaian: Pendekatan Pasar
+   - Syarat / Kondisi Terkait Objek:
+     a. Terdapat data objek lain yang sebanding dan sejenis;
+     b. Merupakan perusahaan sedang tumbuh, pemecahan usaha, atau perusahaan stabil;
+     c. Tidak terdapat laporan keuangan historis tahunan atau interim termasuk rasio utama dan data statistiknya; dan
+     d. Tidak terdapat informasi keuangan prospektif yang dapat berupa anggaran, perkiraan, dan/atau proyeksi.
+   - Rincian Data yang Dikumpulkan:
+     * Data Makro Ekonomi:
+       a. pertumbuhan ekonomi;
+       b. nilai tukar mata uang;
+       c. tingkat inflasi dan PDB; dan/atau
+       d. tingkat suku bunga.
+     * Data Sektor Industri:
+       - data pertumbuhan sektor industri.
+     * Data Objek Penilaian:
+       a. data pendirian dan perubahan kepemilikan perusahaan;
+       b. data transaksi (pengalihan saham, aksi korporasi);
+       c. laporan keuangan historis tahunan atau interim termasuk rasio utama dan data statistiknya; dan/atau
+       d. data laporan keuangan dan nilai pasar objek pembanding.
+
+5. Bisnis Kategori 1 — Kondisi 5
+   - Pendekatan Penilaian: Pendekatan Aset
+   - Syarat / Kondisi Terkait Objek:
+     a. Tidak terdapat data objek lain yang sebanding dan sejenis;
+     b. Merupakan perusahaan sedang tumbuh, pemecahan usaha, atau perusahaan stabil;
+     c. Tidak terdapat laporan keuangan historis tahunan atau interim termasuk rasio utama dan data statistiknya;
+     d. Tidak terdapat informasi keuangan prospektif yang dapat berupa anggaran, perkiraan, dan/atau proyeksi; dan
+     e. Terdapat data rincian aset perusahaan.
+   - Rincian Data yang Dikumpulkan:
+     * Data Makro Ekonomi:
+       a. pertumbuhan ekonomi;
+       b. nilai tukar mata uang;
+       c. tingkat inflasi dan PDB; dan/atau
+       d. tingkat suku bunga.
+     * Data Sektor Industri:
+       - data pertumbuhan sektor industri.
+     * Data Objek Penilaian:
+       a. data pendirian dan perubahan kepemilikan perusahaan;
+       b. data transaksi (pengalihan saham, aksi korporasi);
+       c. laporan keuangan historis tahunan atau interim termasuk rasio utama dan data statistiknya; dan/atau
+       d. data rincian aset perusahaan.
+
+------------------------------------------------------------------------
+B. BISNIS KATEGORI 2 (Instrumen Keuangan)
+------------------------------------------------------------------------
+
+1. Bisnis Kategori 2 — Kondisi 1
+   - Pendekatan Penilaian: Pendekatan Pendapatan
+   - Syarat / Kondisi Terkait Objek:
+     - Instrumen keuangan yang tidak diperdagangkan di pasar terbuka.
+   - Rincian Data yang Dikumpulkan:
+     * Data Makro Ekonomi:
+       a. pertumbuhan ekonomi;
+       b. nilai tukar mata uang;
+       c. tingkat inflasi dan Produk Domestik Bruto (PDB);
+       d. tingkat suku bunga;
+       e. country risk premium;
+       f. credit default spread; dan/atau
+       g. tingkat bebas risiko.
+     * Data Sektor Industri:
+       a. pertumbuhan sektor industri;
+       b. tingkat risiko pasar (risk premium market);
+       c. data risiko sistematis (beta); dan/atau
+       d. debt equity ratio industri.
+     * Data Objek Penilaian:
+       - bukti kepemilikan instrumen keuangan.
+
+2. Bisnis Kategori 2 — Kondisi 2
+   - Pendekatan Penilaian: Pendekatan Pasar
+   - Syarat / Kondisi Terkait Objek:
+     - Instrumen keuangan yang diperdagangkan di pasar terbuka.
+   - Rincian Data yang Dikumpulkan:
+     * Data Makro Ekonomi:
+       a. pertumbuhan ekonomi;
+       b. nilai tukar mata uang;
+       c. tingkat inflasi dan Produk Domestik Bruto (PDB);
+       d. tingkat suku bunga;
+       e. country risk premium;
+       f. credit default spread; dan/atau
+       g. tingkat bebas risiko.
+     * Data Sektor Industri:
+       - data pasar instrumen keuangan yang sejenis.
+     * Data Objek Penilaian:
+       - bukti kepemilikan instrumen keuangan.
+
+------------------------------------------------------------------------
+C. BISNIS KATEGORI 3 (Kewajaran Akun Akuntansi Terkait Aset)
+------------------------------------------------------------------------
+
+1. Bisnis Kategori 3 — Kondisi 1
+   - Pendekatan Penilaian: Pendekatan Pasar
+   - Syarat / Kondisi Terkait Objek:
+     - Untuk kewajaran pendapatan.
+   - Rincian Data yang Dikumpulkan:
+     * Data Makro Ekonomi:
+       - pertumbuhan ekonomi.
+     * Data Sektor Industri:
+       - data pasar akun yang sejenis.
+     * Data Objek Penilaian:
+       a. data spesifikasi aset atas akun akuntansi yang diuji kewajaran nilainya; dan/atau
+       b. laporan keuangan historis tahunan atau interim termasuk rasio utama dan data statistiknya.
+
+2. Bisnis Kategori 3 — Kondisi 2
+   - Pendekatan Penilaian: Pendekatan Pasar
+   - Syarat / Kondisi Terkait Objek:
+     a. Untuk kewajaran biaya; dan
+     b. Terdapat data objek lain yang sebanding dan sejenis.
+   - Rincian Data yang Dikumpulkan:
+     * Data Makro Ekonomi:
+       - pertumbuhan ekonomi.
+     * Data Sektor Industri:
+       - data pasar akun yang sejenis.
+     * Data Objek Penilaian:
+       a. data spesifikasi aset atas akun akuntansi yang diuji kewajaran nilainya; dan/atau
+       b. laporan keuangan historis tahunan atau interim termasuk rasio utama dan data statistiknya.
+
+3. Bisnis Kategori 3 — Kondisi 3
+   - Pendekatan Penilaian: Pendekatan Pendapatan
+   - Syarat / Kondisi Terkait Objek:
+     a. Untuk kewajaran biaya;
+     b. Tidak terdapat data objek lain yang sebanding dan sejenis; dan
+     c. Terdapat data tingkat pengembalian atas aset yang terkait dengan akun akuntansi yang dinilai.
+   - Rincian Data yang Dikumpulkan:
+     * Data Makro Ekonomi:
+       - pertumbuhan ekonomi.
+     * Data Sektor Industri:
+       - data pasar akun yang sejenis.
+     * Data Objek Penilaian:
+       a. data spesifikasi aset atas akun akuntansi yang diuji kewajaran nilainya; dan/atau
+       b. laporan keuangan historis tahunan atau interim termasuk rasio utama dan data statistiknya.

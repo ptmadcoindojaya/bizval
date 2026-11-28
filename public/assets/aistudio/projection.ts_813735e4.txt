@@ -1,0 +1,75 @@
+export type HistoricalGrowthMethod = 'cagr_all' | 'cagr_3yr' | 'latest_yoy' | 'industry_blend';
+
+export interface ScenarioProjectionData {
+  growthPct: number;
+  revenue: number;
+  deltaNominal: number;
+}
+
+export interface ProjectionYearRow {
+  yearIndex: number; // 1 to 5
+  yearNumber: number; // e.g. 2025
+  label: string; // e.g. "T+1 (2025)"
+  baseCase: ScenarioProjectionData;
+  optimistic: ScenarioProjectionData;
+  pessimistic: ScenarioProjectionData;
+}
+
+export type ScenarioPresetType = 'konservatif' | 'moderat' | 'ekspansif' | 'custom';
+
+export interface RevenueDriverConfig {
+  baseYear: number;
+  baseRevenue: number;
+  method: HistoricalGrowthMethod;
+  selectedPreset?: ScenarioPresetType;
+  activeScenarioTab?: 'all' | 'base' | 'optimistic' | 'pessimistic';
+  selectedSectorId: number; // Index or code in SEKI
+  selectedSectorName: string;
+  historicalCAGR: number;
+  sectorGrowthRate: number;
+  inflationRate: number;
+  industryPremiumDiscount: number; // in percent (e.g. +1.0% or -0.5%)
+  growthRatesBase: number[]; // 5 items for T+1..T+5
+  growthRatesOptimistic: number[]; // 5 items
+  growthRatesPessimistic: number[]; // 5 items
+  optimisticSpread: number; // default e.g. +2.5%
+  pessimisticSpread: number; // default e.g. -2.5%
+  meanReversion: boolean; // gradual glide to long term sustainable
+  terminalGrowthTarget?: number; // long-term convergence rate (default 5.5%)
+}
+
+export interface TaxAuditTrailDoc {
+  dasarHukum: {
+    standarPenilaian: string[];
+    regulasiPajak: string[];
+  };
+  ringkasanEksekutif: string;
+  justifikasiTeknisPenggerak: string;
+  analisisKapasitasOperasional: string;
+  korelasiMakroekonomiDanSektor: string;
+  analisisRentangKewajaran: string;
+  kesimpulanDefensibilitas: string;
+}
+
+export interface RevenueProjectionResult {
+  baseYear: number;
+  baseRevenue: number;
+  historicalYears: {
+    year: number;
+    revenue: number;
+    growthPct: number | null;
+  }[];
+  drivers: RevenueDriverConfig;
+  projectionRows: ProjectionYearRow[];
+  cagr5Year: {
+    baseCase: number;
+    optimistic: number;
+    pessimistic: number;
+  };
+  totalRevenue5Year: {
+    baseCase: number;
+    optimistic: number;
+    pessimistic: number;
+  };
+  taxAuditTrail: TaxAuditTrailDoc;
+}

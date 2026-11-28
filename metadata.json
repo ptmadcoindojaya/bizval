@@ -1,0 +1,6 @@
+{
+  "name": "ValuasiPajak — Tax Valuation Agent Workspace",
+  "description": "Aplikasi lokal berbasis browser dengan arsitektur AI Agent Harness dan modul deterministik untuk alur penilaian saham/bisnis tujuan perpajakan (6 tahap, Lampiran 8A hingga draf laporan).",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

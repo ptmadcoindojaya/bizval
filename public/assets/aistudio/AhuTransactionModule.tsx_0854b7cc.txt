@@ -1,0 +1,1501 @@
+import React, { useState, useMemo, useRef, useEffect } from 'react';
+import { createPortal } from 'react-dom';
+import ExcelJS from 'exceljs';
+import {
+  FileSpreadsheet,
+  Plus,
+  Trash2,
+  Save,
+  X,
+  Building2,
+  FileText,
+  Download,
+  CheckCircle2,
+  Calculator,
+  Eye,
+  AlertTriangle,
+} from 'lucide-react';
+
+export interface AhuShareholderEntity {
+  id: string;
+  nama_pemegang_saham: string;
+  alamat: string;
+  npwp: string;
+  // Data Akta 1 (Sebelum Perubahan)
+  nomor_akta_1: string;
+  tanggal_akta_1: string;
+  jumlah_saham_1: number | '';
+  nilai_modal_1: number | '';
+  persentase_1: number | string;
+  // Data Akta 2 (Saat Perubahan)
+  nomor_akta_2: string;
+  tanggal_akta_2: string;
+  jumlah_saham_2: number | '';
+  nilai_modal_2: number | '';
+  persentase_2: number | string;
+}
+
+interface AhuTransactionModuleProps {
+  companyName?: string;
+}
+
+export interface AhuComputedTotals {
+  totalSaham1: number;
+  totalModal1: number;
+  totalPersen1: number;
+  hasDataAkta1: boolean;
+  isIntegrityValidAkta1: boolean;
+  totalSaham2: number;
+  totalModal2: number;
+  totalPersen2: number;
+  hasDataAkta2: boolean;
+  isIntegrityValidAkta2: boolean;
+  isOverallIntegrityValid: boolean;
+  integrityErrors: string[];
+}
+
+const MIN_VALID_PERCENT_TOTAL = 99.98;
+const MAX_VALID_PERCENT_TOTAL = 100.02;
+
+/**
+ * Fungsi Perhitungan Persentase Presisi Tinggi (Precise Percentage Logic)
+ * dengan Aturan Pembulatan Ke Atas (Round Up / Ceiling) pada 2 angka desimal.
+ *
+ * Rumus Wajib:
+ * Persentase = (Jumlah Lembar Saham Pemegang Saham / Total Riil Jumlah Lembar Saham Akta) * 100
+ *
+ * Menggunakan aritmetika rasional BigInt berskala 10.000 (100% * 100 basis poin desimal)
+ * untuk menghindari kesalahan floating-point IEEE 754 JavaScript.
+ *
+ * Contoh:
+ * - 15.200 lembar / 31.000 lembar = 49,032258...% -> dibulatkan ke atas menjadi 49,04% (49.04)
+ * - 15.200 lembar / 31.100 lembar = 48,874598...% -> dibulatkan ke atas menjadi 48,88% (48.88)
+ */
+export const calculatePreciseCeilingPercentage = (
+  partValue: number,
+  totalRealValue: number
+): number => {
+  if (
+    !Number.isFinite(partValue) ||
+    !Number.isFinite(totalRealValue) ||
+    partValue <= 0 ||
+    totalRealValue <= 0
+  ) {
+    return 0;
+  }
+
+  // Gunakan BigInt untuk bilangan bulat (Jumlah Lembar Saham / Modal Disetor) agar 100% bebas galat floating-point
+  if (Number.isInteger(partValue) && Number.isInteger(totalRealValue)) {
+    const numerator = BigInt(Math.round(partValue));
+    const denominator = BigInt(Math.round(totalRealValue));
+    // Kalikan 10.000 (100 untuk persen * 100 untuk 2 digit desimal)
+    const scaled = numerator * 10000n;
+    const quotient = scaled / denominator;
+    const remainder = scaled % denominator;
+    const ceiledHundredths = remainder > 0n ? quotient + 1n : quotient;
+    return Number(ceiledHundredths) / 100;
+  }
+
+  // Fallback presisi tinggi untuk angka desimal
+  const exactPct = (partValue * 100) / totalRealValue;
+  const ceiled = Math.ceil(exactPct * 100 - 1e-12) / 100;
+  return Number(ceiled.toFixed(2));
+};
+
+const parsePercentageNumber = (val: number | string): number => {
+  if (val === '' || val === null || val === undefined) return 0;
+  if (typeof val === 'number') return Number.isFinite(val) ? val : 0;
+  const normalized = String(val).trim().replace(',', '.').replace(/[^0-9.-]/g, '');
+  const parsed = Number(normalized);
+  return Number.isFinite(parsed) ? parsed : 0;
+};
+
+const formatIdNumber = (val: number | ''): string => {
+  if (val === '' || val === null || val === undefined || Number(val) === 0) return '';
+  return new Intl.NumberFormat('id-ID').format(Number(val));
+};
+
+const formatPercentageDisplay = (val: number | string): string => {
+  const num = parsePercentageNumber(val);
+  if (num <= 0) return '';
+  const rounded = Math.round(num * 100) / 100;
+  if (Number.isInteger(rounded)) {
+    return `${rounded}%`;
+  }
+  return `${rounded.toFixed(2).replace('.', ',')}%`;
+};
+
+const buildAktaHeaderLabel = (nomor: string, tanggal: string, fallbackIdx: 1 | 2): string => {
+  const cleanNo = (nomor || '').trim();
+  const cleanDate = (tanggal || '').trim();
+  if (!cleanNo && !cleanDate) {
+    return fallbackIdx === 1 ? 'Akta 1 (Sebelum Perubahan)' : 'Akta 2 (Saat Perubahan)';
+  }
+  const prefix = cleanNo
+    ? cleanNo.toLowerCase().startsWith('akta')
+      ? cleanNo
+      : cleanNo.toLowerCase().startsWith('no')
+      ? `Akta ${cleanNo}`
+      : `Akta No.${cleanNo}`
+    : fallbackIdx === 1
+    ? 'Akta 1'
+    : 'Akta 2';
+  return cleanDate ? `${prefix} ${cleanDate}` : prefix;
+};
+
+/**
+ * Single Source of Truth Total & Data Integrity Validator
+ * Menghitung Total Riil Jumlah Lembar Saham, Total Modal Disetor, dan Total Persentase
+ * untuk Akta Kiri (Akta 1) dan Akta Kanan (Akta 2) secara independen dan memvalidasi
+ * apakah total persentase berada dalam batas kewajaran [99,98% - 100,02%].
+ */
+export const computeSingleSourceTotals = (
+  rows: AhuShareholderEntity[],
+  akta1Label = 'Akta 1',
+  akta2Label = 'Akta 2'
+): AhuComputedTotals => {
+  let totalSaham1 = 0;
+  let totalModal1 = 0;
+  let sumPersen1Hundredths = 0;
+
+  let totalSaham2 = 0;
+  let totalModal2 = 0;
+  let sumPersen2Hundredths = 0;
+
+  for (const r of rows) {
+    const s1 = Number(r.jumlah_saham_1) || 0;
+    const m1 = Number(r.nilai_modal_1) || 0;
+    const p1 = parsePercentageNumber(r.persentase_1);
+
+    totalSaham1 += s1;
+    totalModal1 += m1;
+    sumPersen1Hundredths += Math.round(p1 * 100);
+
+    const s2 = Number(r.jumlah_saham_2) || 0;
+    const m2 = Number(r.nilai_modal_2) || 0;
+    const p2 = parsePercentageNumber(r.persentase_2);
+
+    totalSaham2 += s2;
+    totalModal2 += m2;
+    sumPersen2Hundredths += Math.round(p2 * 100);
+  }
+
+  const totalPersen1 = sumPersen1Hundredths / 100;
+  const totalPersen2 = sumPersen2Hundredths / 100;
+
+  const hasDataAkta1 = totalSaham1 > 0 || totalModal1 > 0 || totalPersen1 > 0;
+  const hasDataAkta2 = totalSaham2 > 0 || totalModal2 > 0 || totalPersen2 > 0;
+
+  const isIntegrityValidAkta1 =
+    !hasDataAkta1 ||
+    (totalPersen1 >= MIN_VALID_PERCENT_TOTAL && totalPersen1 <= MAX_VALID_PERCENT_TOTAL);
+
+  const isIntegrityValidAkta2 =
+    !hasDataAkta2 ||
+    (totalPersen2 >= MIN_VALID_PERCENT_TOTAL && totalPersen2 <= MAX_VALID_PERCENT_TOTAL);
+
+  const integrityErrors: string[] = [];
+  if (!isIntegrityValidAkta1) {
+    integrityErrors.push(
+      `Total Persentase pada ${akta1Label} tercatat ${formatPercentageDisplay(
+        totalPersen1
+      ) || '0%'} (di luar batas kewajaran 99,98% – 100,02% untuk Total Riil ${formatIdNumber(
+        totalSaham1
+      ) || '0'} lembar saham). Klik "Hitung % Otomatis" atau periksa kembali Jumlah Lembar Saham per baris.`
+    );
+  }
+  if (!isIntegrityValidAkta2) {
+    integrityErrors.push(
+      `Total Persentase pada ${akta2Label} tercatat ${formatPercentageDisplay(
+        totalPersen2
+      ) || '0%'} (di luar batas kewajaran 99,98% – 100,02% untuk Total Riil ${formatIdNumber(
+        totalSaham2
+      ) || '0'} lembar saham). Klik "Hitung % Otomatis" atau periksa kembali Jumlah Lembar Saham per baris.`
+    );
+  }
+
+  return {
+    totalSaham1,
+    totalModal1,
+    totalPersen1,
+    hasDataAkta1,
+    isIntegrityValidAkta1,
+    totalSaham2,
+    totalModal2,
+    totalPersen2,
+    hasDataAkta2,
+    isIntegrityValidAkta2,
+    isOverallIntegrityValid: isIntegrityValidAkta1 && isIntegrityValidAkta2,
+    integrityErrors,
+  };
+};
+
+export const AhuTransactionModule: React.FC<AhuTransactionModuleProps> = ({
+  companyName = 'Perusahaan',
+}) => {
+  // 1. STANDALONE STATE: Default kosong ([]) sesuai spesifikasi (Tanpa Data Dummy)
+  const [savedShareholders, setSavedShareholders] = useState<AhuShareholderEntity[]>([]);
+  const [draftShareholders, setDraftShareholders] = useState<AhuShareholderEntity[]>([]);
+
+  const [nomorAkta1, setNomorAkta1] = useState<string>('');
+  const [tanggalAkta1, setTanggalAkta1] = useState<string>('');
+  const [nomorAkta2, setNomorAkta2] = useState<string>('');
+  const [tanggalAkta2, setTanggalAkta2] = useState<string>('');
+
+  const [isModalOpen, setIsModalOpen] = useState<boolean>(false);
+  const [isExporting, setIsExporting] = useState<boolean>(false);
+  const [saveNotification, setSaveNotification] = useState<string | null>(null);
+  const [lastAddedRowId, setLastAddedRowId] = useState<string | null>(null);
+
+  const rowNameInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
+
+  // Fokus otomatis ke input Nama Pemegang Saham ketika baris baru ditambahkan
+  useEffect(() => {
+    if (lastAddedRowId && rowNameInputRefs.current[lastAddedRowId]) {
+      rowNameInputRefs.current[lastAddedRowId]?.focus();
+      setLastAddedRowId(null);
+    }
+  }, [draftShareholders, lastAddedRowId]);
+
+  const activeAkta1Header = buildAktaHeaderLabel(nomorAkta1, tanggalAkta1, 1);
+  const activeAkta2Header = buildAktaHeaderLabel(nomorAkta2, tanggalAkta2, 2);
+
+  // Single Source of Truth Totals untuk Draft (di dalam Modal) dan Saved (di luar Modal)
+  const draftTotals = useMemo(
+    () => computeSingleSourceTotals(draftShareholders, activeAkta1Header, activeAkta2Header),
+    [draftShareholders, activeAkta1Header, activeAkta2Header]
+  );
+
+  const savedTotals = useMemo(
+    () =>
+      computeSingleSourceTotals(
+        savedShareholders,
+        buildAktaHeaderLabel(
+          savedShareholders[0]?.nomor_akta_1 ?? nomorAkta1,
+          savedShareholders[0]?.tanggal_akta_1 ?? tanggalAkta1,
+          1
+        ),
+        buildAktaHeaderLabel(
+          savedShareholders[0]?.nomor_akta_2 ?? nomorAkta2,
+          savedShareholders[0]?.tanggal_akta_2 ?? tanggalAkta2,
+          2
+        )
+      ),
+    [savedShareholders, nomorAkta1, tanggalAkta1, nomorAkta2, tanggalAkta2]
+  );
+
+  // Buka Modal dan salin state tersimpan ke draft
+  const handleOpenModal = () => {
+    setDraftShareholders(savedShareholders.map((item) => ({ ...item })));
+    if (savedShareholders.length > 0) {
+      setNomorAkta1(savedShareholders[0].nomor_akta_1 || '');
+      setTanggalAkta1(savedShareholders[0].tanggal_akta_1 || '');
+      setNomorAkta2(savedShareholders[0].nomor_akta_2 || '');
+      setTanggalAkta2(savedShareholders[0].tanggal_akta_2 || '');
+    }
+    setSaveNotification(null);
+    setIsModalOpen(true);
+  };
+
+  // Sinkronisasi perubahan Nomor/Tanggal Akta ke seluruh baris
+  const handleAktaMetaChange = (
+    field: 'nomor_akta_1' | 'tanggal_akta_1' | 'nomor_akta_2' | 'tanggal_akta_2',
+    value: string
+  ) => {
+    if (field === 'nomor_akta_1') setNomorAkta1(value);
+    if (field === 'tanggal_akta_1') setTanggalAkta1(value);
+    if (field === 'nomor_akta_2') setNomorAkta2(value);
+    if (field === 'tanggal_akta_2') setTanggalAkta2(value);
+
+    setDraftShareholders((prev) =>
+      prev.map((row) => ({
+        ...row,
+        [field]: value,
+      }))
+    );
+  };
+
+  // Tambah Baris Pemegang Saham Baru & langsung fokus
+  const handleAddRow = () => {
+    const newId = `ahu-${Date.now()}-${Math.random().toString(36).substring(2, 7)}`;
+    const newRow: AhuShareholderEntity = {
+      id: newId,
+      nama_pemegang_saham: '',
+      alamat: '',
+      npwp: '',
+      nomor_akta_1: nomorAkta1,
+      tanggal_akta_1: tanggalAkta1,
+      jumlah_saham_1: '',
+      nilai_modal_1: '',
+      persentase_1: '',
+      nomor_akta_2: nomorAkta2,
+      tanggal_akta_2: tanggalAkta2,
+      jumlah_saham_2: '',
+      nilai_modal_2: '',
+      persentase_2: '',
+    };
+    setDraftShareholders((prev) => [...prev, newRow]);
+    setLastAddedRowId(newId);
+  };
+
+  // Hapus Baris
+  const handleRemoveRow = (id: string) => {
+    setDraftShareholders((prev) => prev.filter((r) => r.id !== id));
+  };
+
+  // Update Nilai Baris (Editable Fields penuh untuk teks, nominal bulat, & persentase desimal)
+  const handleRowChange = (
+    id: string,
+    field: keyof AhuShareholderEntity,
+    rawValue: string
+  ) => {
+    setDraftShareholders((prev) =>
+      prev.map((row) => {
+        if (row.id !== id) return row;
+
+        // Kolom Jumlah Saham & Nilai Modal Disetor (Bilangan bulat: abaikan titik/koma pemisah ribuan)
+        if (
+          field === 'jumlah_saham_1' ||
+          field === 'nilai_modal_1' ||
+          field === 'jumlah_saham_2' ||
+          field === 'nilai_modal_2'
+        ) {
+          const digitsOnly = rawValue.replace(/[^0-9]/g, '');
+          if (digitsOnly === '') {
+            return { ...row, [field]: '' };
+          }
+          const numVal = Number(digitsOnly);
+          return {
+            ...row,
+            [field]: Number.isNaN(numVal) ? '' : numVal,
+          };
+        }
+
+        // Kolom Persentase (Mendukung angka desimal dengan koma atau titik)
+        if (field === 'persentase_1' || field === 'persentase_2') {
+          const cleanedPct = rawValue.replace(/[^0-9.,]/g, '');
+          return {
+            ...row,
+            [field]: cleanedPct,
+          };
+        }
+
+        return {
+          ...row,
+          [field]: rawValue,
+        };
+      })
+    );
+  };
+
+  /**
+   * 1. INTEGRITAS TOTAL TUNGGAL (Single Source of Truth Total)
+   * a. Hitung Total Riil dengan menjumlahkan seluruh `Jumlah Lembar Saham` untuk Akta Kiri (`realTotalSaham1`)
+   *    dan secara terpisah untuk Akta Kanan (`realTotalSaham2`).
+   * b. Gunakan Total Riil tersebut sebagai satu-satunya pembagi (denominator) untuk menghitung
+   *    persentase setiap pemegang saham di akta masing-masing dengan pembulatan ke atas (Ceiling 2 desimal).
+   * c. Total Riil ini sama persis 100% dengan yang ditampilkan pada baris Total di bagian bawah tabel.
+   */
+  const handleAutoCalculatePercentages = () => {
+    setDraftShareholders((prev) => {
+      // Langkah 1a: Hitung Total Riil Jumlah Lembar Saham untuk masing-masing akta
+      const realTotalSaham1 = prev.reduce(
+        (acc, r) => acc + (Number(r.jumlah_saham_1) || 0),
+        0
+      );
+      const realTotalModal1 = prev.reduce(
+        (acc, r) => acc + (Number(r.nilai_modal_1) || 0),
+        0
+      );
+
+      const realTotalSaham2 = prev.reduce(
+        (acc, r) => acc + (Number(r.jumlah_saham_2) || 0),
+        0
+      );
+      const realTotalModal2 = prev.reduce(
+        (acc, r) => acc + (Number(r.nilai_modal_2) || 0),
+        0
+      );
+
+      // Langkah 1b & 2: Gunakan Total Riil Jumlah Lembar Saham sebagai satu-satunya denominator utama
+      // (fallback ke Total Modal hanya jika seluruh baris tidak mengisi Jumlah Lembar Saham sama sekali)
+      return prev.map((r) => {
+        let p1: number | string = '';
+        const s1 = Number(r.jumlah_saham_1) || 0;
+        const m1 = Number(r.nilai_modal_1) || 0;
+        if (realTotalSaham1 > 0) {
+          p1 = s1 > 0 ? calculatePreciseCeilingPercentage(s1, realTotalSaham1) : '';
+        } else if (realTotalModal1 > 0) {
+          p1 = m1 > 0 ? calculatePreciseCeilingPercentage(m1, realTotalModal1) : '';
+        }
+
+        let p2: number | string = '';
+        const s2 = Number(r.jumlah_saham_2) || 0;
+        const m2 = Number(r.nilai_modal_2) || 0;
+        if (realTotalSaham2 > 0) {
+          p2 = s2 > 0 ? calculatePreciseCeilingPercentage(s2, realTotalSaham2) : '';
+        } else if (realTotalModal2 > 0) {
+          p2 = m2 > 0 ? calculatePreciseCeilingPercentage(m2, realTotalModal2) : '';
+        }
+
+        return {
+          ...r,
+          persentase_1: p1,
+          persentase_2: p2,
+        };
+      });
+    });
+  };
+
+  // Simpan Data AHU ke Standalone State
+  const handleSaveDataAhu = () => {
+    const syncedRows = draftShareholders.map((row) => {
+      const numP1 = parsePercentageNumber(row.persentase_1);
+      const numP2 = parsePercentageNumber(row.persentase_2);
+      return {
+        ...row,
+        nomor_akta_1: nomorAkta1,
+        tanggal_akta_1: tanggalAkta1,
+        persentase_1: numP1 > 0 ? Math.round(numP1 * 100) / 100 : '',
+        nomor_akta_2: nomorAkta2,
+        tanggal_akta_2: tanggalAkta2,
+        persentase_2: numP2 > 0 ? Math.round(numP2 * 100) / 100 : '',
+      };
+    });
+    setSavedShareholders(syncedRows);
+    setDraftShareholders(syncedRows);
+    setSaveNotification('Data Transaksi AHU berhasil disimpan ke state lokal.');
+    setTimeout(() => {
+      setSaveNotification(null);
+    }, 3500);
+  };
+
+  // 3. FUNGSI EKSPOR XLSX (Dengan Judul Baris 1-3 & Tabel Mulai Baris 4)
+  const handleDownloadXlsx = async (sourceRows: AhuShareholderEntity[] = savedShareholders) => {
+    if (isExporting || sourceRows.length === 0) return;
+
+    const firstRow = sourceRows[0];
+    const akta1Header = buildAktaHeaderLabel(
+      firstRow?.nomor_akta_1 ?? nomorAkta1,
+      firstRow?.tanggal_akta_1 ?? tanggalAkta1,
+      1
+    );
+    const akta2Header = buildAktaHeaderLabel(
+      firstRow?.nomor_akta_2 ?? nomorAkta2,
+      firstRow?.tanggal_akta_2 ?? tanggalAkta2,
+      2
+    );
+
+    // Validasi Integritas Data Sebelum Ekspor
+    const totals = computeSingleSourceTotals(sourceRows, akta1Header, akta2Header);
+    if (!totals.isOverallIntegrityValid) {
+      return;
+    }
+
+    setIsExporting(true);
+
+    try {
+      const workbook = new ExcelJS.Workbook();
+      workbook.creator = 'Biz2Val Standalone AHU Module';
+      workbook.created = new Date();
+
+      const ws = workbook.addWorksheet('Data Transaksi AHU', {
+        views: [{ showGridLines: true }],
+      });
+
+      const thinBlackBorder: Partial<ExcelJS.Borders> = {
+        top: { style: 'thin', color: { argb: 'FF000000' } },
+        left: { style: 'thin', color: { argb: 'FF000000' } },
+        bottom: { style: 'thin', color: { argb: 'FF000000' } },
+        right: { style: 'thin', color: { argb: 'FF000000' } },
+      };
+
+      const baseFont: Partial<ExcelJS.Font> = {
+        name: 'Calibri',
+        size: 11,
+        color: { argb: 'FF000000' },
+      };
+
+      // Row 1: DATA TRANSAKSI AHU
+      ws.getCell('A1').value = 'DATA TRANSAKSI AHU';
+      ws.mergeCells('A1:J1');
+      ws.getCell('A1').font = {
+        name: 'Calibri',
+        size: 14,
+        bold: true,
+        color: { argb: 'FF000000' },
+      };
+      ws.getCell('A1').alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(1).height = 24;
+
+      // Row 2: Nama Objek Penilaian
+      ws.getCell('A2').value = companyName || 'Perusahaan';
+      ws.mergeCells('A2:J2');
+      ws.getCell('A2').font = {
+        name: 'Calibri',
+        size: 12,
+        bold: true,
+        color: { argb: 'FF000000' },
+      };
+      ws.getCell('A2').alignment = { horizontal: 'center', vertical: 'middle' };
+      ws.getRow(2).height = 20;
+
+      // Row 3: Kosong
+      ws.getRow(3).height = 15;
+
+      // Row 4 & Row 5: Header Tabel Bertingkat (Dimulai di Baris 4)
+      ws.getCell('A4').value = 'No.';
+      ws.getCell('B4').value = 'Nama Pemegang Saham';
+      ws.getCell('C4').value = 'Alamat';
+      ws.getCell('D4').value = 'NPWP';
+      ws.getCell('E4').value = akta1Header;
+      ws.getCell('H4').value = akta2Header;
+
+      ws.getCell('E5').value = 'Jumlah Lembar Saham';
+      ws.getCell('F5').value = 'Nilai Modal Disetor (Rp)';
+      ws.getCell('G5').value = 'Persentase Modal Disetor';
+      ws.getCell('H5').value = 'Jumlah Lembar Saham';
+      ws.getCell('I5').value = 'Nilai Modal Disetor (Rp)';
+      ws.getCell('J5').value = 'Persentase Modal Disetor';
+
+      // Merge cells untuk header bertingkat pada baris 4 & 5
+      ws.mergeCells('A4:A5');
+      ws.mergeCells('B4:B5');
+      ws.mergeCells('C4:C5');
+      ws.mergeCells('D4:D5');
+      ws.mergeCells('E4:G4');
+      ws.mergeCells('H4:J4');
+
+      ws.getRow(4).height = 22;
+      ws.getRow(5).height = 42;
+
+      // Styling Header Baris 4 & 5
+      for (let r = 4; r <= 5; r++) {
+        for (let c = 1; c <= 10; c++) {
+          const cell = ws.getCell(r, c);
+          cell.font = baseFont;
+          cell.border = thinBlackBorder;
+          if (r === 5 && c >= 5) {
+            cell.alignment = {
+              horizontal: 'left',
+              vertical: 'bottom',
+              wrapText: true,
+            };
+          } else {
+            cell.alignment = {
+              horizontal: 'center',
+              vertical: 'middle',
+              wrapText: true,
+            };
+          }
+        }
+      }
+
+      // Isi Baris Data Pemegang Saham (Mulai dari Baris 6)
+      let currentRowIdx = 6;
+      sourceRows.forEach((item, index) => {
+        const row = ws.getRow(currentRowIdx);
+        row.height = 30;
+
+        const saham1 =
+          item.jumlah_saham_1 !== '' && Number(item.jumlah_saham_1) > 0
+            ? Number(item.jumlah_saham_1)
+            : null;
+        const modal1 =
+          item.nilai_modal_1 !== '' && Number(item.nilai_modal_1) > 0
+            ? Number(item.nilai_modal_1)
+            : null;
+        const rawPct1 = parsePercentageNumber(item.persentase_1);
+        const persen1 = rawPct1 > 0 ? Math.round(rawPct1 * 100) / 10000 : null;
+
+        const saham2 =
+          item.jumlah_saham_2 !== '' && Number(item.jumlah_saham_2) > 0
+            ? Number(item.jumlah_saham_2)
+            : null;
+        const modal2 =
+          item.nilai_modal_2 !== '' && Number(item.nilai_modal_2) > 0
+            ? Number(item.nilai_modal_2)
+            : null;
+        const rawPct2 = parsePercentageNumber(item.persentase_2);
+        const persen2 = rawPct2 > 0 ? Math.round(rawPct2 * 100) / 10000 : null;
+
+        row.getCell(1).value = index + 1;
+        row.getCell(2).value = item.nama_pemegang_saham || '';
+        row.getCell(3).value = item.alamat || '';
+        row.getCell(4).value = item.npwp ? String(item.npwp) : '';
+        row.getCell(4).numFmt = '@';
+
+        row.getCell(5).value = saham1;
+        row.getCell(6).value = modal1;
+        row.getCell(7).value = persen1;
+
+        row.getCell(8).value = saham2;
+        row.getCell(9).value = modal2;
+        row.getCell(10).value = persen2;
+
+        for (let c = 1; c <= 10; c++) {
+          const cell = row.getCell(c);
+          cell.font = baseFont;
+          cell.border = thinBlackBorder;
+
+          if (c === 1) {
+            cell.alignment = { horizontal: 'right', vertical: 'bottom' };
+          } else if (c === 2 || c === 3) {
+            cell.alignment = { horizontal: 'left', vertical: 'middle', wrapText: true };
+          } else if (c === 4) {
+            cell.alignment = { horizontal: 'center', vertical: 'middle' };
+          } else if (c === 5 || c === 6 || c === 8 || c === 9) {
+            cell.alignment = { horizontal: 'right', vertical: 'middle' };
+            cell.numFmt = '#,##0';
+          } else if (c === 7 || c === 10) {
+            cell.alignment = { horizontal: 'right', vertical: 'middle' };
+            cell.numFmt = '0.00%';
+          }
+        }
+
+        currentRowIdx++;
+      });
+
+      // Baris Total di paling bawah (100% Sinkron dengan Single Source of Truth Total)
+      const totalRow = ws.getRow(currentRowIdx);
+      totalRow.height = 22;
+
+      ws.getCell(`A${currentRowIdx}`).value = 'Total';
+      ws.mergeCells(`A${currentRowIdx}:D${currentRowIdx}`);
+
+      totalRow.getCell(5).value = totals.totalSaham1 > 0 ? totals.totalSaham1 : null;
+      totalRow.getCell(6).value = totals.totalModal1 > 0 ? totals.totalModal1 : null;
+      totalRow.getCell(7).value =
+        totals.totalPersen1 > 0 ? Math.round(totals.totalPersen1 * 100) / 10000 : null;
+
+      totalRow.getCell(8).value = totals.totalSaham2 > 0 ? totals.totalSaham2 : null;
+      totalRow.getCell(9).value = totals.totalModal2 > 0 ? totals.totalModal2 : null;
+      totalRow.getCell(10).value =
+        totals.totalPersen2 > 0 ? Math.round(totals.totalPersen2 * 100) / 10000 : null;
+
+      for (let c = 1; c <= 10; c++) {
+        const cell = totalRow.getCell(c);
+        cell.font = { ...baseFont, bold: true };
+        cell.border = thinBlackBorder;
+        if (c <= 4) {
+          cell.alignment = { horizontal: 'center', vertical: 'middle' };
+        } else if (c === 5 || c === 6 || c === 8 || c === 9) {
+          cell.alignment = { horizontal: 'right', vertical: 'middle' };
+          cell.numFmt = '#,##0';
+        } else if (c === 7 || c === 10) {
+          cell.alignment = { horizontal: 'right', vertical: 'middle' };
+          cell.numFmt = '0.00%';
+        }
+      }
+
+      // Lebar kolom proporsional sesuai gambar
+      ws.getColumn(1).width = 8; // No.
+      ws.getColumn(2).width = 22; // Nama Pemegang Saham
+      ws.getColumn(3).width = 24; // Alamat
+      ws.getColumn(4).width = 20; // NPWP
+      ws.getColumn(5).width = 14; // Jumlah Lembar Saham (Akta 1)
+      ws.getColumn(6).width = 18; // Nilai Modal Disetor (Akta 1)
+      ws.getColumn(7).width = 14; // Persentase Modal Disetor (Akta 1)
+      ws.getColumn(8).width = 14; // Jumlah Lembar Saham (Akta 2)
+      ws.getColumn(9).width = 18; // Nilai Modal Disetor (Akta 2)
+      ws.getColumn(10).width = 14; // Persentase Modal Disetor (Akta 2)
+
+      // Trigger Download File Dinamis: Data_AHU_[NamaPerusahaan]_[Timestamp].xlsx
+      const buffer = await workbook.xlsx.writeBuffer();
+      const blob = new Blob([buffer], {
+        type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+      });
+      const safeCompany = (companyName || 'Perusahaan')
+        .replace(/[^a-zA-Z0-9_-]/g, '_')
+        .replace(/_+/g, '_')
+        .replace(/^_|_$/g, '');
+      const now = new Date();
+      const timestamp = `${now.getFullYear()}${String(now.getMonth() + 1).padStart(2, '0')}${String(
+        now.getDate()
+      ).padStart(2, '0')}_${String(now.getHours()).padStart(2, '0')}${String(
+        now.getMinutes()
+      ).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
+      const filename = `Data_AHU_${safeCompany}_${timestamp}.xlsx`;
+
+      const url = window.URL.createObjectURL(blob);
+      const a = document.createElement('a');
+      a.href = url;
+      a.download = filename;
+      document.body.appendChild(a);
+      a.click();
+      document.body.removeChild(a);
+      window.URL.revokeObjectURL(url);
+    } catch (err) {
+      console.error('Gagal mengekspor file Excel AHU:', err);
+    } finally {
+      setIsExporting(false);
+    }
+  };
+
+  const modalContent = isModalOpen ? (
+    <div
+      id="ahu-standalone-modal"
+      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-3 sm:p-6 overflow-y-auto"
+    >
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-7xl max-h-[92vh] flex flex-col overflow-hidden">
+        {/* Modal Header */}
+        <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between border-b border-slate-800 shrink-0">
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-indigo-500/20 border border-indigo-400/30 text-indigo-300">
+              <FileSpreadsheet className="w-5 h-5" />
+            </div>
+            <div>
+              <div className="flex items-center gap-2">
+                <h3 className="text-sm sm:text-base font-bold">
+                  Formulir & Tabel Data Transaksi AHU
+                </h3>
+                <span className="px-2 py-0.5 text-[10px] font-mono font-bold uppercase rounded bg-emerald-500/20 text-emerald-300 border border-emerald-500/30">
+                  Single Source of Truth Total
+                </span>
+              </div>
+              <p className="text-xs text-slate-300">
+                Entitas: <strong>{companyName}</strong> · Persentase dihitung dari Total Riil Jumlah Lembar Saham masing-masing akta (Ceiling 2 Desimal).
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={() => setIsModalOpen(false)}
+            className="p-1.5 rounded-lg text-slate-400 hover:text-white hover:bg-slate-800 transition-colors cursor-pointer"
+            title="Tutup Modal"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Modal Body */}
+        <div className="flex-1 overflow-y-auto p-5 space-y-6">
+          {saveNotification && (
+            <div className="p-3 rounded-xl bg-emerald-50 dark:bg-emerald-950/50 border border-emerald-300 dark:border-emerald-800 text-emerald-800 dark:text-emerald-200 text-xs font-medium flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0" />
+                <span>{saveNotification}</span>
+              </div>
+              <button
+                type="button"
+                onClick={() => setSaveNotification(null)}
+                className="text-emerald-700 dark:text-emerald-300 hover:underline text-[11px] cursor-pointer"
+              >
+                Tutup
+              </button>
+            </div>
+          )}
+
+          {/* Banner Peringatan Integritas Data jika Total Persentase < 99,98% atau > 100,02% */}
+          {!draftTotals.isOverallIntegrityValid && (
+            <div className="p-3.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 border border-rose-300 dark:border-rose-800 text-rose-800 dark:text-rose-200 text-xs space-y-1.5">
+              <div className="flex items-center gap-2 font-bold text-rose-700 dark:text-rose-300">
+                <AlertTriangle className="w-4 h-4 shrink-0 text-rose-600" />
+                <span>
+                  Peringatan Validasi Integritas Data (Total Persentase di Luar Rentang 99,98% – 100,02%)
+                </span>
+              </div>
+              <ul className="list-disc list-inside space-y-1 text-[11px] text-rose-700 dark:text-rose-300">
+                {draftTotals.integrityErrors.map((errMsg, idx) => (
+                  <li key={idx}>{errMsg}</li>
+                ))}
+              </ul>
+              <p className="text-[11px] font-semibold text-rose-800 dark:text-rose-200 pt-0.5">
+                Tombol ekspor XLSX dinonaktifkan sementara hingga Total Persentase kembali valid (99,98% – 100,02%).
+              </p>
+            </div>
+          )}
+
+          {/* Bagian 1: Identitas Nomor & Tanggal Kedua Akta */}
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+            {/* Akta 1 (Sebelum Perubahan) */}
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-1">
+                <span className="text-xs font-bold uppercase tracking-wider text-indigo-700 dark:text-indigo-300">
+                  Data Akta 1 (Sebelum Perubahan)
+                </span>
+                <span className="text-[11px] font-mono text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                  Total Riil Saham Akta 1: <strong>{formatIdNumber(draftTotals.totalSaham1) || '0'}</strong> Lbr
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Nomor Akta 1 (`nomor_akta_1`)
+                  </label>
+                  <input
+                    type="text"
+                    value={nomorAkta1}
+                    onChange={(e) => handleAktaMetaChange('nomor_akta_1', e.target.value)}
+                    placeholder="Contoh: 30"
+                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-indigo-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Tanggal Akta 1 (`tanggal_akta_1`)
+                  </label>
+                  <input
+                    type="text"
+                    value={tanggalAkta1}
+                    onChange={(e) => handleAktaMetaChange('tanggal_akta_1', e.target.value)}
+                    placeholder="Contoh: 26 Januari 2022"
+                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-indigo-500"
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Akta 2 (Saat Perubahan) */}
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+              <div className="flex items-center justify-between flex-wrap gap-1">
+                <span className="text-xs font-bold uppercase tracking-wider text-emerald-700 dark:text-emerald-300">
+                  Data Akta 2 (Saat Perubahan)
+                </span>
+                <span className="text-[11px] font-mono text-slate-600 dark:text-slate-300 bg-white dark:bg-slate-900 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                  Total Riil Saham Akta 2: <strong>{formatIdNumber(draftTotals.totalSaham2) || '0'}</strong> Lbr
+                </span>
+              </div>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Nomor Akta 2 (`nomor_akta_2`)
+                  </label>
+                  <input
+                    type="text"
+                    value={nomorAkta2}
+                    onChange={(e) => handleAktaMetaChange('nomor_akta_2', e.target.value)}
+                    placeholder="Contoh: 19"
+                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-emerald-500"
+                  />
+                </div>
+                <div>
+                  <label className="block text-[11px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Tanggal Akta 2 (`tanggal_akta_2`)
+                  </label>
+                  <input
+                    type="text"
+                    value={tanggalAkta2}
+                    onChange={(e) => handleAktaMetaChange('tanggal_akta_2', e.target.value)}
+                    placeholder="Contoh: 23 Mei 2022"
+                    className="w-full px-3 py-1.5 text-xs rounded-lg border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-emerald-500"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+
+          {/* Bagian 2: Editor Form Daftar Pemegang Saham */}
+          <div className="space-y-3">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+              <div>
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-700 dark:text-slate-200">
+                  1. Formulir Input Data Pemegang Saham ({draftShareholders.length} Baris)
+                </h4>
+                <p className="text-[11px] text-slate-500 dark:text-slate-400">
+                  Klik <strong>"Hitung % Otomatis"</strong> untuk membagi <code>Jumlah Lembar Saham</code> per baris dengan <strong>Total Riil Lembar Saham</strong> masing-masing akta (Ceiling 2 digit desimal).
+                </p>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  type="button"
+                  onClick={handleAutoCalculatePercentages}
+                  className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-amber-50 dark:bg-amber-950/50 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 hover:bg-amber-100 transition-colors flex items-center gap-1.5 cursor-pointer"
+                  title="Hitung otomatis persentase kepemilikan dari Total Riil Jumlah Lembar Saham (Pembulatan ke atas / Ceiling 2 digit desimal)"
+                >
+                  <Calculator className="w-3.5 h-3.5" />
+                  <span>Hitung % Otomatis</span>
+                </button>
+                <button
+                  type="button"
+                  onClick={handleAddRow}
+                  className="px-3.5 py-1.5 rounded-lg text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-xs transition-colors flex items-center gap-1.5 cursor-pointer"
+                >
+                  <Plus className="w-3.5 h-3.5" />
+                  <span>+ Tambah Baris</span>
+                </button>
+              </div>
+            </div>
+
+            <div className="overflow-x-auto border border-slate-200 dark:border-slate-700 rounded-xl">
+              <table className="w-full text-xs border-collapse min-w-[1100px]">
+                <thead>
+                  <tr className="bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 border-b border-slate-200 dark:border-slate-700">
+                    <th rowSpan={2} className="p-2 border-r border-slate-200 dark:border-slate-700 text-center w-10">
+                      No.
+                    </th>
+                    <th rowSpan={2} className="p-2 border-r border-slate-200 dark:border-slate-700 text-left min-w-[170px]">
+                      Nama Pemegang Saham
+                    </th>
+                    <th rowSpan={2} className="p-2 border-r border-slate-200 dark:border-slate-700 text-left min-w-[180px]">
+                      Alamat
+                    </th>
+                    <th rowSpan={2} className="p-2 border-r border-slate-200 dark:border-slate-700 text-left min-w-[150px]">
+                      NPWP
+                    </th>
+                    <th
+                      colSpan={3}
+                      className="p-2 border-r border-b border-slate-200 dark:border-slate-700 text-center bg-indigo-50/70 dark:bg-indigo-950/40 text-indigo-900 dark:text-indigo-200 font-bold"
+                    >
+                      {activeAkta1Header}
+                    </th>
+                    <th
+                      colSpan={3}
+                      className="p-2 border-r border-b border-slate-200 dark:border-slate-700 text-center bg-emerald-50/70 dark:bg-emerald-950/40 text-emerald-900 dark:text-emerald-200 font-bold"
+                    >
+                      {activeAkta2Header}
+                    </th>
+                    <th rowSpan={2} className="p-2 text-center w-12">
+                      Aksi
+                    </th>
+                  </tr>
+                  <tr className="bg-slate-50 dark:bg-slate-800/80 text-[11px] text-slate-600 dark:text-slate-300 border-b border-slate-200 dark:border-slate-700">
+                    <th className="p-2 border-r border-slate-200 dark:border-slate-700 text-right w-28">
+                      Jml Saham
+                    </th>
+                    <th className="p-2 border-r border-slate-200 dark:border-slate-700 text-right w-36">
+                      Modal Disetor (Rp)
+                    </th>
+                    <th className="p-2 border-r border-slate-200 dark:border-slate-700 text-right w-20">
+                      %
+                    </th>
+                    <th className="p-2 border-r border-slate-200 dark:border-slate-700 text-right w-28">
+                      Jml Saham
+                    </th>
+                    <th className="p-2 border-r border-slate-200 dark:border-slate-700 text-right w-36">
+                      Modal Disetor (Rp)
+                    </th>
+                    <th className="p-2 border-r border-slate-200 dark:border-slate-700 text-right w-20">
+                      %
+                    </th>
+                  </tr>
+                </thead>
+                <tbody className="divide-y divide-slate-200 dark:divide-slate-700 bg-white dark:bg-slate-900">
+                  {draftShareholders.map((row, idx) => (
+                    <tr key={row.id} className="hover:bg-slate-50/80 dark:hover:bg-slate-800/40">
+                      <td className="p-1.5 text-center font-mono text-slate-500 border-r border-slate-200 dark:border-slate-700">
+                        {idx + 1}
+                      </td>
+                      <td className="p-1.5 border-r border-slate-200 dark:border-slate-700">
+                        <input
+                          ref={(el) => {
+                            rowNameInputRefs.current[row.id] = el;
+                          }}
+                          type="text"
+                          value={row.nama_pemegang_saham}
+                          onChange={(e) =>
+                            handleRowChange(row.id, 'nama_pemegang_saham', e.target.value)
+                          }
+                          placeholder="Nama Pemegang Saham"
+                          className="w-full px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-indigo-500"
+                        />
+                      </td>
+                      <td className="p-1.5 border-r border-slate-200 dark:border-slate-700">
+                        <input
+                          type="text"
+                          value={row.alamat}
+                          onChange={(e) => handleRowChange(row.id, 'alamat', e.target.value)}
+                          placeholder="Alamat Lengkap"
+                          className="w-full px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-indigo-500"
+                        />
+                      </td>
+                      <td className="p-1.5 border-r border-slate-200 dark:border-slate-700">
+                        <input
+                          type="text"
+                          value={row.npwp}
+                          onChange={(e) => handleRowChange(row.id, 'npwp', e.target.value)}
+                          placeholder="000000000000000"
+                          className="w-full px-2 py-1 rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 font-mono text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-indigo-500"
+                        />
+                      </td>
+                      {/* Akta 1 */}
+                      <td className="p-1.5 border-r border-slate-200 dark:border-slate-700 bg-indigo-50/20 dark:bg-indigo-950/10">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={formatIdNumber(row.jumlah_saham_1)}
+                          onChange={(e) =>
+                            handleRowChange(row.id, 'jumlah_saham_1', e.target.value)
+                          }
+                          placeholder="-"
+                          className="w-full px-2 py-1 text-right font-mono rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-indigo-500"
+                        />
+                      </td>
+                      <td className="p-1.5 border-r border-slate-200 dark:border-slate-700 bg-indigo-50/20 dark:bg-indigo-950/10">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={formatIdNumber(row.nilai_modal_1)}
+                          onChange={(e) =>
+                            handleRowChange(row.id, 'nilai_modal_1', e.target.value)
+                          }
+                          placeholder="-"
+                          className="w-full px-2 py-1 text-right font-mono rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-indigo-500"
+                        />
+                      </td>
+                      <td className="p-1.5 border-r border-slate-200 dark:border-slate-700 bg-indigo-50/20 dark:bg-indigo-950/10">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={
+                            typeof row.persentase_1 === 'number'
+                              ? Number.isInteger(row.persentase_1)
+                                ? String(row.persentase_1)
+                                : row.persentase_1.toFixed(2).replace('.', ',')
+                              : row.persentase_1
+                          }
+                          onChange={(e) =>
+                            handleRowChange(row.id, 'persentase_1', e.target.value)
+                          }
+                          placeholder="%"
+                          className="w-full px-2 py-1 text-right font-mono rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-indigo-500"
+                        />
+                      </td>
+                      {/* Akta 2 */}
+                      <td className="p-1.5 border-r border-slate-200 dark:border-slate-700 bg-emerald-50/20 dark:bg-emerald-950/10">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={formatIdNumber(row.jumlah_saham_2)}
+                          onChange={(e) =>
+                            handleRowChange(row.id, 'jumlah_saham_2', e.target.value)
+                          }
+                          placeholder="-"
+                          className="w-full px-2 py-1 text-right font-mono rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-emerald-500"
+                        />
+                      </td>
+                      <td className="p-1.5 border-r border-slate-200 dark:border-slate-700 bg-emerald-50/20 dark:bg-emerald-950/10">
+                        <input
+                          type="text"
+                          inputMode="numeric"
+                          value={formatIdNumber(row.nilai_modal_2)}
+                          onChange={(e) =>
+                            handleRowChange(row.id, 'nilai_modal_2', e.target.value)
+                          }
+                          placeholder="-"
+                          className="w-full px-2 py-1 text-right font-mono rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-emerald-500"
+                        />
+                      </td>
+                      <td className="p-1.5 border-r border-slate-200 dark:border-slate-700 bg-emerald-50/20 dark:bg-emerald-950/10">
+                        <input
+                          type="text"
+                          inputMode="decimal"
+                          value={
+                            typeof row.persentase_2 === 'number'
+                              ? Number.isInteger(row.persentase_2)
+                                ? String(row.persentase_2)
+                                : row.persentase_2.toFixed(2).replace('.', ',')
+                              : row.persentase_2
+                          }
+                          onChange={(e) =>
+                            handleRowChange(row.id, 'persentase_2', e.target.value)
+                          }
+                          placeholder="%"
+                          className="w-full px-2 py-1 text-right font-mono rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:border-emerald-500"
+                        />
+                      </td>
+                      <td className="p-1.5 text-center">
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRow(row.id)}
+                          className="p-1.5 rounded-lg text-rose-500 hover:bg-rose-50 dark:hover:bg-rose-950/50 transition-colors cursor-pointer"
+                          title="Hapus Baris"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      </td>
+                    </tr>
+                  ))}
+                  {draftShareholders.length === 0 && (
+                    <tr>
+                      <td colSpan={11} className="p-6 text-center text-slate-400">
+                        Belum ada baris pemegang saham. Klik tombol <strong>"Tambah Baris"</strong> untuk menambahkan data.
+                      </td>
+                    </tr>
+                  )}
+                </tbody>
+                {draftShareholders.length > 0 && (
+                  <tfoot>
+                    <tr className="bg-slate-100 dark:bg-slate-800 font-bold border-t-2 border-slate-300 dark:border-slate-600">
+                      <td
+                        colSpan={4}
+                        className="p-2 text-center border-r border-slate-200 dark:border-slate-700 text-slate-800 dark:text-slate-100"
+                      >
+                        Total Riil (Pembagi Persentase)
+                      </td>
+                      <td className="p-2 text-right font-mono tabular-nums border-r border-slate-200 dark:border-slate-700 text-indigo-900 dark:text-indigo-200">
+                        {formatIdNumber(draftTotals.totalSaham1) || '0'}
+                      </td>
+                      <td className="p-2 text-right font-mono tabular-nums border-r border-slate-200 dark:border-slate-700 text-indigo-900 dark:text-indigo-200">
+                        {formatIdNumber(draftTotals.totalModal1) || '0'}
+                      </td>
+                      <td
+                        className={`p-2 text-right font-mono tabular-nums border-r border-slate-200 dark:border-slate-700 ${
+                          !draftTotals.isIntegrityValidAkta1
+                            ? 'text-rose-600 dark:text-rose-400 bg-rose-100/80 dark:bg-rose-950/60'
+                            : 'text-indigo-900 dark:text-indigo-200'
+                        }`}
+                      >
+                        {formatPercentageDisplay(draftTotals.totalPersen1) || '0%'}
+                      </td>
+                      <td className="p-2 text-right font-mono tabular-nums border-r border-slate-200 dark:border-slate-700 text-emerald-900 dark:text-emerald-200">
+                        {formatIdNumber(draftTotals.totalSaham2) || '0'}
+                      </td>
+                      <td className="p-2 text-right font-mono tabular-nums border-r border-slate-200 dark:border-slate-700 text-emerald-900 dark:text-emerald-200">
+                        {formatIdNumber(draftTotals.totalModal2) || '0'}
+                      </td>
+                      <td
+                        className={`p-2 text-right font-mono tabular-nums border-r border-slate-200 dark:border-slate-700 ${
+                          !draftTotals.isIntegrityValidAkta2
+                            ? 'text-rose-600 dark:text-rose-400 bg-rose-100/80 dark:bg-rose-950/60'
+                            : 'text-emerald-900 dark:text-emerald-200'
+                        }`}
+                      >
+                        {formatPercentageDisplay(draftTotals.totalPersen2) || '0%'}
+                      </td>
+                      <td className="p-2" />
+                    </tr>
+                  </tfoot>
+                )}
+              </table>
+            </div>
+          </div>
+
+          {/* Bagian 3: Tabel Pratinjau Data AHU (Meniru Gaya Layout Gambar Referensi) */}
+          <div className="space-y-2.5 pt-2">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2">
+                <Eye className="w-4 h-4 text-slate-700 dark:text-slate-300" />
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200">
+                  2. Pratinjau Tabel Data AHU (Format Standar Cetak / XLSX)
+                </h4>
+              </div>
+              <span className="text-[11px] text-slate-500 dark:text-slate-400">
+                100% Sinkron dengan Total Riil & File Ekspor Excel
+              </span>
+            </div>
+
+            <div className="overflow-x-auto bg-white p-4 rounded-xl border border-slate-300 shadow-2xs">
+              <table className="w-full border-collapse text-xs text-black font-sans min-w-[960px]">
+                <thead>
+                  <tr>
+                    <th
+                      rowSpan={2}
+                      className="border border-black px-2 py-2 text-center font-normal align-middle w-12"
+                    >
+                      No.
+                    </th>
+                    <th
+                      rowSpan={2}
+                      className="border border-black px-3 py-2 text-center font-normal align-middle w-44"
+                    >
+                      Nama
+                      <br />
+                      Pemegang
+                      <br />
+                      Saham
+                    </th>
+                    <th
+                      rowSpan={2}
+                      className="border border-black px-3 py-2 text-center font-normal align-middle w-48"
+                    >
+                      Alamat
+                    </th>
+                    <th
+                      rowSpan={2}
+                      className="border border-black px-3 py-2 text-center font-normal align-middle w-40"
+                    >
+                      NPWP
+                    </th>
+                    <th
+                      colSpan={3}
+                      className="border border-black px-3 py-1.5 text-center font-normal align-middle"
+                    >
+                      {activeAkta1Header}
+                    </th>
+                    <th
+                      colSpan={3}
+                      className="border border-black px-3 py-1.5 text-center font-normal align-middle"
+                    >
+                      {activeAkta2Header}
+                    </th>
+                  </tr>
+                  <tr>
+                    <th className="border border-black px-2 py-1.5 text-left font-normal align-bottom w-24">
+                      Jumlah
+                      <br />
+                      Lembar
+                      <br />
+                      Saham
+                    </th>
+                    <th className="border border-black px-2 py-1.5 text-left font-normal align-bottom w-36">
+                      Nilai Modal
+                      <br />
+                      Disetor (Rp)
+                    </th>
+                    <th className="border border-black px-2 py-1.5 text-left font-normal align-bottom w-28">
+                      Persentase
+                      <br />
+                      Modal
+                      <br />
+                      Disetor
+                    </th>
+                    <th className="border border-black px-2 py-1.5 text-left font-normal align-bottom w-24">
+                      Jumlah
+                      <br />
+                      Lembar
+                      <br />
+                      Saham
+                    </th>
+                    <th className="border border-black px-2 py-1.5 text-left font-normal align-bottom w-36">
+                      Nilai Modal
+                      <br />
+                      Disetor (Rp)
+                    </th>
+                    <th className="border border-black px-2 py-1.5 text-left font-normal align-bottom w-28">
+                      Persentase
+                      <br />
+                      Modal
+                      <br />
+                      Disetor
+                    </th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {draftShareholders.map((item, idx) => (
+                    <tr key={`preview-${item.id}`}>
+                      <td className="border border-black px-2 py-1.5 text-right align-bottom">
+                        {idx + 1}
+                      </td>
+                      <td className="border border-black px-2 py-1.5 text-left align-middle">
+                        {item.nama_pemegang_saham}
+                      </td>
+                      <td className="border border-black px-2 py-1.5 text-left align-middle">
+                        {item.alamat}
+                      </td>
+                      <td className="border border-black px-2 py-1.5 text-center align-middle font-mono">
+                        {item.npwp}
+                      </td>
+                      <td className="border border-black px-2 py-1.5 text-right align-middle tabular-nums">
+                        {formatIdNumber(item.jumlah_saham_1)}
+                      </td>
+                      <td className="border border-black px-2 py-1.5 text-right align-middle tabular-nums">
+                        {formatIdNumber(item.nilai_modal_1)}
+                      </td>
+                      <td className="border border-black px-2 py-1.5 text-right align-middle tabular-nums">
+                        {formatPercentageDisplay(item.persentase_1)}
+                      </td>
+                      <td className="border border-black px-2 py-1.5 text-right align-middle tabular-nums">
+                        {formatIdNumber(item.jumlah_saham_2)}
+                      </td>
+                      <td className="border border-black px-2 py-1.5 text-right align-middle tabular-nums">
+                        {formatIdNumber(item.nilai_modal_2)}
+                      </td>
+                      <td className="border border-black px-2 py-1.5 text-right align-middle tabular-nums">
+                        {formatPercentageDisplay(item.persentase_2)}
+                      </td>
+                    </tr>
+                  ))}
+                  {/* Baris Total Paling Bawah (100% Sinkron dengan Single Source of Truth Total) */}
+                  <tr className="font-bold">
+                    <td
+                      colSpan={4}
+                      className="border border-black px-3 py-1.5 text-center align-middle"
+                    >
+                      Total
+                    </td>
+                    <td className="border border-black px-2 py-1.5 text-right align-middle tabular-nums">
+                      {formatIdNumber(draftTotals.totalSaham1)}
+                    </td>
+                    <td className="border border-black px-2 py-1.5 text-right align-middle tabular-nums">
+                      {formatIdNumber(draftTotals.totalModal1)}
+                    </td>
+                    <td
+                      className={`border border-black px-2 py-1.5 text-right align-middle tabular-nums ${
+                        !draftTotals.isIntegrityValidAkta1
+                          ? 'text-red-600 bg-red-50 font-extrabold'
+                          : ''
+                      }`}
+                    >
+                      {formatPercentageDisplay(draftTotals.totalPersen1)}
+                    </td>
+                    <td className="border border-black px-2 py-1.5 text-right align-middle tabular-nums">
+                      {formatIdNumber(draftTotals.totalSaham2)}
+                    </td>
+                    <td className="border border-black px-2 py-1.5 text-right align-middle tabular-nums">
+                      {formatIdNumber(draftTotals.totalModal2)}
+                    </td>
+                    <td
+                      className={`border border-black px-2 py-1.5 text-right align-middle tabular-nums ${
+                        !draftTotals.isIntegrityValidAkta2
+                          ? 'text-red-600 bg-red-50 font-extrabold'
+                          : ''
+                      }`}
+                    >
+                      {formatPercentageDisplay(draftTotals.totalPersen2)}
+                    </td>
+                  </tr>
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+
+        {/* Modal Footer */}
+        <div className="px-5 py-3.5 bg-slate-50 dark:bg-slate-800/90 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-3 shrink-0">
+          <div className="flex items-center gap-2">
+            <button
+              type="button"
+              onClick={handleAddRow}
+              className="px-3.5 py-2 rounded-xl text-xs font-bold bg-white dark:bg-slate-900 text-indigo-700 dark:text-indigo-300 border border-indigo-300 dark:border-indigo-700 hover:bg-indigo-50 transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>+ Tambah Baris</span>
+            </button>
+            <button
+              type="button"
+              onClick={() => handleDownloadXlsx(draftShareholders)}
+              disabled={
+                isExporting ||
+                draftShareholders.length === 0 ||
+                !draftTotals.isOverallIntegrityValid
+              }
+              title={
+                !draftTotals.isOverallIntegrityValid
+                  ? 'Ekspor dinonaktifkan karena Total Persentase berada di luar rentang 99,98% - 100,02%'
+                  : 'Unduh file Excel (.xlsx)'
+              }
+              className="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-50 dark:bg-emerald-950/60 text-emerald-800 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-700 hover:bg-emerald-100 disabled:opacity-50 disabled:cursor-not-allowed transition-colors flex items-center gap-1.5 cursor-pointer"
+            >
+              <Download className="w-4 h-4" />
+              <span>Download Data AHU (.xlsx)</span>
+            </button>
+          </div>
+
+          <div className="flex items-center gap-2.5">
+            <button
+              type="button"
+              onClick={() => setIsModalOpen(false)}
+              className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-200 dark:hover:bg-slate-700 transition-colors cursor-pointer"
+            >
+              Tutup
+            </button>
+            <button
+              type="button"
+              onClick={handleSaveDataAhu}
+              className="px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm transition-all flex items-center gap-2 cursor-pointer"
+            >
+              <Save className="w-4 h-4" />
+              <span>Simpan Data AHU</span>
+            </button>
+          </div>
+        </div>
+      </div>
+    </div>
+  ) : null;
+
+  return (
+    <>
+      {/* Panel Standalone AHU di Bagian Paling Atas Modul "Semua Modul Terpadu" */}
+      <div
+        id="ahu-standalone-section"
+        className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-4 sm:p-5 shadow-xs"
+      >
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2 py-0.5 rounded-md bg-indigo-600 text-white font-bold text-[10px] uppercase font-mono tracking-wider">
+                Modul Standalone AHU
+              </span>
+              <span className="text-xs font-mono text-slate-500 dark:text-slate-400">
+                · Terisolasi dari Kalkulasi DCF / WACC / PPh
+              </span>
+            </div>
+            <h2 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Building2 className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <span>Manajemen Data Transaksi AHU (Administrasi Hukum Umum)</span>
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Kelola susunan pemegang saham dan komparasi modal disetor lintas akta perubahan (Sebelum Perubahan vs Saat Perubahan) serta unduh tabel siap cetak berformat Excel (.xlsx).
+            </p>
+            <div className="flex items-center gap-3 pt-1 text-[11px] font-mono text-slate-600 dark:text-slate-300 flex-wrap">
+              <span className="bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                Pemegang Saham Tercatat: <strong>{savedShareholders.length}</strong> Entitas
+              </span>
+              <span className="bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                {buildAktaHeaderLabel(
+                  savedShareholders[0]?.nomor_akta_1 ?? nomorAkta1,
+                  savedShareholders[0]?.tanggal_akta_1 ?? tanggalAkta1,
+                  1
+                )}:{' '}
+                <strong>{formatIdNumber(savedTotals.totalSaham1) || '0'} Lbr</strong> (Rp{' '}
+                {formatIdNumber(savedTotals.totalModal1) || '0'}) ·{' '}
+                <strong
+                  className={
+                    !savedTotals.isIntegrityValidAkta1 ? 'text-rose-600 dark:text-rose-400' : ''
+                  }
+                >
+                  {formatPercentageDisplay(savedTotals.totalPersen1) || '0%'}
+                </strong>
+              </span>
+              <span className="bg-slate-100 dark:bg-slate-800 px-2 py-0.5 rounded border border-slate-200 dark:border-slate-700">
+                {buildAktaHeaderLabel(
+                  savedShareholders[0]?.nomor_akta_2 ?? nomorAkta2,
+                  savedShareholders[0]?.tanggal_akta_2 ?? tanggalAkta2,
+                  2
+                )}:{' '}
+                <strong>{formatIdNumber(savedTotals.totalSaham2) || '0'} Lbr</strong> (Rp{' '}
+                {formatIdNumber(savedTotals.totalModal2) || '0'}) ·{' '}
+                <strong
+                  className={
+                    !savedTotals.isIntegrityValidAkta2 ? 'text-rose-600 dark:text-rose-400' : ''
+                  }
+                >
+                  {formatPercentageDisplay(savedTotals.totalPersen2) || '0%'}
+                </strong>
+              </span>
+            </div>
+          </div>
+
+          {/* Dua Tombol Utama Sesuai Spesifikasi (Tombol Input AHU di atas, Tombol Download XLSX di bawahnya) */}
+          <div className="flex flex-col gap-2.5 sm:min-w-[270px] shrink-0">
+            <button
+              type="button"
+              onClick={handleOpenModal}
+              className="w-full px-4 py-2.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <FileText className="w-4 h-4" />
+              <span>Input Data Transaksi AHU</span>
+            </button>
+
+            <button
+              type="button"
+              onClick={() => handleDownloadXlsx(savedShareholders)}
+              disabled={
+                isExporting ||
+                savedShareholders.length === 0 ||
+                !savedTotals.isOverallIntegrityValid
+              }
+              title={
+                !savedTotals.isOverallIntegrityValid
+                  ? 'Ekspor dinonaktifkan karena Total Persentase berada di luar rentang 99,98% - 100,02%'
+                  : 'Unduh file Excel (.xlsx)'
+              }
+              className="w-full px-4 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 disabled:opacity-50 disabled:cursor-not-allowed text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-2 cursor-pointer"
+            >
+              <FileSpreadsheet className="w-4 h-4" />
+              <span>
+                {isExporting ? 'Menyiapkan File XLSX...' : 'Download Data AHU (.xlsx)'}
+              </span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Render Modal di luar container .bungkus-locked-workspace menggunakan Portal agar 100% bebas diedit */}
+      {isModalOpen && typeof document !== 'undefined'
+        ? createPortal(modalContent, document.body)
+        : null}
+    </>
+  );
+};

@@ -1,0 +1,158 @@
+export type ValuationMethod = 'FCFF' | 'FCFE';
+export type TerminalValueMethod = 'gordon' | 'exit_multiple';
+
+export interface DiscountRateConfig {
+  // 1. Cost of Equity (CAPM)
+  riskFreeRateRf: number; // e.g. 6.75% (Yield SBN 10 Tahun RI)
+  betaEquity: number; // e.g. 0.95 (Beta industri manufaktur/perdagangan disesuaikan)
+  marketRiskPremiumMRP: number; // e.g. 5.50% (Equity Risk Premium Indonesia)
+  sizeCompanyRiskPremiumSCRP: number; // e.g. 1.50% (Specific / Size Premium entitas non-Tbk)
+
+  // 2. Cost of Debt
+  preTaxCostOfDebt: number; // e.g. 8.65% (Suku bunga kredit rupiah SEKI I.26)
+  effectiveTaxRate: number; // e.g. 22.0% (Tarif PPh Badan UU HPP No. 7/2021)
+
+  // 3. Capital Structure Weighting
+  targetDebtWeightPct: number; // e.g. 20.0% (Proporsi Utang terhadap Total Modal)
+  targetEquityWeightPct: number; // e.g. 80.0% (Proporsi Ekuitas terhadap Total Modal)
+  useHistoricalCapitalStructure: boolean;
+}
+
+export interface TerminalValueConfig {
+  method: TerminalValueMethod;
+  longTermGrowthRateG: number; // e.g. 2.50% (Perpetual Growth Rate, batas <= inflasi/PDB)
+  exitMultipleEVtoEBITDA: number; // e.g. 7.5x (Exit Multiple EBITDA)
+}
+
+export interface CapitalDetailsConfig {
+  totalSharesOutstanding: number; // e.g. 500.000.000 lembar
+  parValuePerShare: number; // e.g. Rp 1.000
+  nonOperatingAssets: number; // e.g. Kas berlebih, investasi non-operasional
+}
+
+export interface CashFlowYearMetrics {
+  yearIndex: number; // 1 to 5
+  yearNumber: number; // e.g. 2022 to 2026
+  label: string; // e.g. "T+1 (2022)"
+
+  // Flow inputs from Income & Balance Sheet (T+1 s.d. T+5)
+  revenue: number;
+  ebit: number;
+  otherIncome?: number; // Proyeksi Pendapatan / (Beban) Lain-lain T+1..T+5
+  interestExpense?: number; // Beban Bunga T+1..T+5
+  ebt?: number; // Laba Sebelum Pajak (EBT = EBIT + Pendapatan Lain-lain - Beban Bunga)
+  corporateTaxExpense?: number; // Beban PPh Badan (22%) T+1..T+5
+  effectiveTaxRate: number;
+  nopat: number; // Laba Proforma Setelah Pajak Sebelum Bunga = EAT + Interest * (1 - t)
+  netIncome: number; // Laba Bersih Setelah Pajak (EAT) T+1..T+5
+  depreciation: number;
+  capex: number;
+  deltaNWC: number;
+  deltaNWCMethod?: 'standard' | 'incremental' | 'guardrail';
+  isNwcSpikeWarning?: boolean;
+  nwcToEbitRatio?: number;
+  nwcWarningMessage?: string;
+  netBorrowing: number; // Delta Short Debt + Delta Long Debt
+
+  // Arus Kas Bebas
+  fcff: number; // NOPAT + Depr - Capex - DeltaNWC
+  fcfe: number; // NetIncome + Depr - Capex - DeltaNWC + NetBorrowing
+
+  // Discounting
+  discountPeriod: number; // e.g. 0.5, 1.5, 2.5... or 1.0, 2.0... (year end)
+  discountFactorWACC: number; // 1 / (1 + WACC)^t
+  discountFactorKe: number; // 1 / (1 + Ke)^t
+  pvFCFF: number;
+  pvFCFE: number;
+}
+
+export interface WACCBreakdown {
+  costOfEquityKe: number; // Rf + Beta * MRP + SCRP
+  costOfDebtPreTax: number;
+  costOfDebtAfterTaxKd: number; // Kd_pre * (1 - t)
+  weightDebtWd: number;
+  weightEquityWe: number;
+  wacc: number;
+  taxShieldDeductibilityNote: string;
+}
+
+export interface ValuationSummaryResult {
+  method: ValuationMethod;
+  discountRateApplied: number; // WACC for FCFF, Ke for FCFE
+  discountRateLabel: string;
+
+  // Cumulative PV of Projection Period (T+1 to T+5)
+  sumPvFCF: number;
+
+  // Terminal Value (T5)
+  terminalYearFCF: number;
+  terminalValueNominal: number;
+  discountFactorTerminal: number;
+  pvTerminalValue: number;
+  terminalValuePctOfTotal: number;
+
+  // Enterprise Value (EV)
+  enterpriseValue: number;
+
+  // Bridge from EV to Equity Value
+  cashAndEquivalents: number;
+  nonOperatingAssets: number;
+  totalInterestBearingDebt: number;
+  netDebt: number; // Debt - Cash
+  indicativeEquityValue: number;
+
+  // Per Share
+  totalShares: number;
+  valuePerShare: number;
+  parValuePerShare: number;
+  priceToBookValuePBV: number;
+  priceToEarningsPE: number;
+}
+
+export interface SensitivityMatrixCell {
+  discountRate: number;
+  growthRate: number;
+  indicativeEquityValue: number;
+  valuePerShare: number;
+  isBaseCase: boolean;
+}
+
+export interface ValuationTaxAuditTrail {
+  dasarHukum: string[];
+  justifikasiDiscountRate: string;
+  justifikasiTerminalGrowth: string;
+  defensibilitasTransferPricing: string;
+  kesimpulanValuasiPajak: string;
+  armLengthChecklist: Array<{
+    parameter: string;
+    nilaiTerpilih: string;
+    rentangWajarBenchmark: string;
+    regulasi: string;
+    status: 'compliant' | 'warning';
+    catatanFiskal: string;
+  }>;
+}
+
+export interface FullValuationModelResult {
+  baseYear: number;
+  scenarioName: 'Base Case' | 'Optimistis' | 'Pesimistis';
+  companyName: string;
+  waccBreakdown: WACCBreakdown;
+  discountRateConfig: DiscountRateConfig;
+  terminalValueConfig: TerminalValueConfig;
+  capitalConfig: CapitalDetailsConfig;
+  cashFlowYears: CashFlowYearMetrics[];
+  fcffValuation: ValuationSummaryResult;
+  fcfeValuation: ValuationSummaryResult;
+  sensitivityMatrixFCFF: {
+    discountRates: number[];
+    growthRates: number[];
+    cells: SensitivityMatrixCell[][];
+  };
+  sensitivityMatrixFCFE: {
+    discountRates: number[];
+    growthRates: number[];
+    cells: SensitivityMatrixCell[][];
+  };
+  taxAuditTrail: ValuationTaxAuditTrail;
+}

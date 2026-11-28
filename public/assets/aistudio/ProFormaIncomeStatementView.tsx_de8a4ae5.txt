@@ -1,0 +1,1646 @@
+import React, { useState, useMemo, useRef } from 'react';
+import { ComputedNeracaYear } from '../types/financial';
+import { ProjectionYearRow } from '../types/projection';
+import {
+  ProformaCostDriversConfig,
+  ProFormaIncomeStatementResult,
+} from '../types/proformaIncome';
+import {
+  calculateHistoricalCostBaselines,
+  getDefaultCostDriversConfig,
+  calculateProFormaIncomeStatement,
+  generateProformaMarkdownTable,
+  generateProformaTSV,
+} from '../utils/proformaIncomeCalculations';
+import { formatCurrency } from '../utils/financialCalculations';
+import {
+  FileSpreadsheet,
+  Sliders,
+  ShieldCheck,
+  Scale,
+  Copy,
+  Check,
+  Sparkles,
+  RefreshCw,
+  BookOpen,
+  Layers,
+  ChevronDown,
+  ChevronUp,
+  Calculator,
+  PieChart,
+  Info,
+  Landmark,
+} from 'lucide-react';
+import { TaxpayerProfile } from '../types/taxpayer';
+
+interface ProFormaIncomeStatementViewProps {
+  yearsData: ComputedNeracaYear[];
+  projectionRows: ProjectionYearRow[];
+  baseYear: number;
+  baseRevenue: number;
+  companyName?: string;
+  taxpayer?: TaxpayerProfile;
+  displayUnit?: 'full' | 'thousands' | 'millions' | 'billions';
+  isLocked?: boolean;
+  externalDrivers?: ProformaCostDriversConfig;
+  hydrationKey?: number;
+  onProformaResultChange?: (result: ProFormaIncomeStatementResult) => void;
+}
+
+export const ProFormaIncomeStatementView: React.FC<ProFormaIncomeStatementViewProps> = ({
+  yearsData,
+  projectionRows,
+  baseYear,
+  baseRevenue,
+  companyName = 'PT Madco Indo Jaya',
+  taxpayer,
+  displayUnit = 'full',
+  isLocked = false,
+  externalDrivers,
+  hydrationKey = 0,
+  onProformaResultChange,
+}) => {
+  // 1. Hitung baseline biaya historis & Penghasilan Lain-lain dari SPT Form 8A
+  const historicalBaseline = useMemo(() => {
+    return calculateHistoricalCostBaselines(yearsData);
+  }, [yearsData]);
+
+  // Default drivers selaras dengan SPT Form 8A
+  const defaultDrivers = useMemo(() => {
+    return getDefaultCostDriversConfig(historicalBaseline);
+  }, [historicalBaseline]);
+
+  const isPassiveEntity = Boolean(historicalBaseline.isPassiveEntity || baseRevenue <= 0);
+
+  // Helper agar nilai 0 dari state lama tidak menimpa baseline Penghasilan Lain-lain SPT Form 8A
+  const resolveNonZeroOtherIncome = (
+    extVal: number | undefined,
+    defVal: number | undefined
+  ): number => {
+    if (extVal !== undefined && extVal !== 0) return extVal;
+    return defVal ?? 0;
+  };
+
+  const resolveNonZeroGrowth = (
+    extVal: number | undefined,
+    defVal: number | undefined
+  ): number => {
+    if (extVal !== undefined && extVal !== 0) return extVal;
+    return defVal ?? 3.5;
+  };
+
+  // State parameter penggerak biaya (Cost Drivers)
+  const [cogsPercent, setCogsPercent] = useState<number>(
+    externalDrivers?.cogsPercentOfSales ?? defaultDrivers.cogsPercentOfSales
+  );
+  const [cogsEfficiencyBps, setCogsEfficiencyBps] = useState<number>(
+    externalDrivers?.cogsEfficiencyTrendBps ?? defaultDrivers.cogsEfficiencyTrendBps
+  );
+  const [variableSellingPercent, setVariableSellingPercent] = useState<number>(
+    externalDrivers?.variableSellingPercent ?? defaultDrivers.variableSellingPercent
+  );
+  const [fixedAdminBaseNominal, setFixedAdminBaseNominal] = useState<number>(
+    externalDrivers?.fixedAdminBaseNominal && externalDrivers.fixedAdminBaseNominal > 0
+      ? externalDrivers.fixedAdminBaseNominal
+      : defaultDrivers.fixedAdminBaseNominal
+  );
+  const [fixedAdminInflationIndex, setFixedAdminInflationIndex] = useState<number>(
+    externalDrivers?.fixedAdminInflationIndex ?? defaultDrivers.fixedAdminInflationIndex
+  );
+  const [variableAdminPercent, setVariableAdminPercent] = useState<number>(
+    externalDrivers?.variableAdminPercent ?? defaultDrivers.variableAdminPercent
+  );
+  const [annualDepreciationNominal, setAnnualDepreciationNominal] = useState<number>(
+    externalDrivers?.annualDepreciationNominal ?? defaultDrivers.annualDepreciationNominal
+  );
+  const [capexPercent, setCapexPercent] = useState<number>(
+    externalDrivers?.capexPercentOfSales ?? defaultDrivers.capexPercentOfSales
+  );
+  const [netOtherExpensePercent, setNetOtherExpensePercent] = useState<number>(
+    externalDrivers?.netOtherExpensePercent ?? defaultDrivers.netOtherExpensePercent
+  );
+  const [passiveFinancialIncomeNominal, setPassiveFinancialIncomeNominal] = useState<number>(
+    resolveNonZeroOtherIncome(
+      externalDrivers?.passiveFinancialIncomeNominal,
+      defaultDrivers.passiveFinancialIncomeNominal
+    )
+  );
+  const [passiveIncomeGrowthPct, setPassiveIncomeGrowthPct] = useState<number>(
+    resolveNonZeroGrowth(
+      externalDrivers?.passiveIncomeGrowthPct,
+      defaultDrivers.passiveIncomeGrowthPct
+    )
+  );
+  const [annualInterestExpenseNominal, setAnnualInterestExpenseNominal] = useState<number>(
+    externalDrivers?.annualInterestExpenseNominal ??
+      defaultDrivers.annualInterestExpenseNominal ??
+      0
+  );
+  const [corporateTaxRate, setCorporateTaxRate] = useState<number>(
+    externalDrivers?.corporateTaxRate ?? defaultDrivers.corporateTaxRate
+  );
+  const [usePasal31E, setUsePasal31E] = useState<boolean>(
+    externalDrivers?.usePasal31E ?? defaultDrivers.usePasal31E
+  );
+  const [fiscalCorrectionPercent, setFiscalCorrectionPercent] = useState<number>(
+    externalDrivers?.fiscalCorrectionPercentOfOpex ??
+      defaultDrivers.fiscalCorrectionPercentOfOpex
+  );
+
+  // Active scenario tab for display
+  const [activeScenario, setActiveScenario] = useState<
+    'Base Case' | 'Optimistis' | 'Pesimistis'
+  >(externalDrivers?.activeScenario ?? 'Base Case');
+
+  // Signature dari data historis SPT Form 8A untuk mendeteksi perubahan data / impor baru
+  const baselineSignature = `${taxpayer?.id || 'default'}_${isPassiveEntity}_${historicalBaseline.latestYear}_${historicalBaseline.latestSales}_${historicalBaseline.avgPassiveFinancialIncomeNominal}_${historicalBaseline.avgFixedAdminNominal}`;
+
+  const lastHydrationKeyRef = useRef<number>(hydrationKey);
+  const lastBaselineSigRef = useRef<string>(baselineSignature);
+
+  // Hidrasi penuh state dari file JSON saat di-load
+  React.useEffect(() => {
+    if (hydrationKey !== lastHydrationKeyRef.current && externalDrivers) {
+      lastHydrationKeyRef.current = hydrationKey;
+      lastBaselineSigRef.current = baselineSignature;
+
+      if (externalDrivers.cogsPercentOfSales !== undefined) {
+        setCogsPercent(externalDrivers.cogsPercentOfSales);
+      }
+      if (externalDrivers.cogsEfficiencyTrendBps !== undefined) {
+        setCogsEfficiencyBps(externalDrivers.cogsEfficiencyTrendBps);
+      }
+      if (externalDrivers.variableSellingPercent !== undefined) {
+        setVariableSellingPercent(externalDrivers.variableSellingPercent);
+      }
+      if (externalDrivers.fixedAdminBaseNominal !== undefined) {
+        setFixedAdminBaseNominal(
+          externalDrivers.fixedAdminBaseNominal > 0
+            ? externalDrivers.fixedAdminBaseNominal
+            : defaultDrivers.fixedAdminBaseNominal
+        );
+      }
+      if (externalDrivers.fixedAdminInflationIndex !== undefined) {
+        setFixedAdminInflationIndex(externalDrivers.fixedAdminInflationIndex);
+      }
+      if (externalDrivers.variableAdminPercent !== undefined) {
+        setVariableAdminPercent(externalDrivers.variableAdminPercent);
+      }
+      if (externalDrivers.annualDepreciationNominal !== undefined) {
+        setAnnualDepreciationNominal(externalDrivers.annualDepreciationNominal);
+      }
+      if (externalDrivers.capexPercentOfSales !== undefined) {
+        setCapexPercent(externalDrivers.capexPercentOfSales);
+      }
+      if (externalDrivers.netOtherExpensePercent !== undefined) {
+        setNetOtherExpensePercent(externalDrivers.netOtherExpensePercent);
+      }
+      setPassiveFinancialIncomeNominal(
+        resolveNonZeroOtherIncome(
+          externalDrivers.passiveFinancialIncomeNominal,
+          defaultDrivers.passiveFinancialIncomeNominal
+        )
+      );
+      setPassiveIncomeGrowthPct(
+        resolveNonZeroGrowth(
+          externalDrivers.passiveIncomeGrowthPct,
+          defaultDrivers.passiveIncomeGrowthPct
+        )
+      );
+      if (externalDrivers.annualInterestExpenseNominal !== undefined) {
+        setAnnualInterestExpenseNominal(externalDrivers.annualInterestExpenseNominal);
+      }
+      if (externalDrivers.corporateTaxRate !== undefined) {
+        setCorporateTaxRate(externalDrivers.corporateTaxRate);
+      }
+      if (externalDrivers.usePasal31E !== undefined) {
+        setUsePasal31E(externalDrivers.usePasal31E);
+      }
+      if (externalDrivers.fiscalCorrectionPercentOfOpex !== undefined) {
+        setFiscalCorrectionPercent(externalDrivers.fiscalCorrectionPercentOfOpex);
+      }
+      if (externalDrivers.activeScenario) {
+        setActiveScenario(externalDrivers.activeScenario);
+      }
+    }
+  }, [hydrationKey, externalDrivers, baselineSignature, defaultDrivers]);
+
+  // Sinkronisasi ke baseline default apabila Wajib Pajak atau data SPT Form 8A berubah
+  React.useEffect(() => {
+    if (isLocked) return;
+    const isJsonHydrating = hydrationKey !== lastHydrationKeyRef.current;
+    if (isJsonHydrating) return;
+
+    if (baselineSignature !== lastBaselineSigRef.current) {
+      lastBaselineSigRef.current = baselineSignature;
+      setCogsPercent(defaultDrivers.cogsPercentOfSales);
+      setCogsEfficiencyBps(defaultDrivers.cogsEfficiencyTrendBps);
+      setVariableSellingPercent(defaultDrivers.variableSellingPercent);
+      setFixedAdminBaseNominal(defaultDrivers.fixedAdminBaseNominal);
+      setFixedAdminInflationIndex(defaultDrivers.fixedAdminInflationIndex);
+      setVariableAdminPercent(defaultDrivers.variableAdminPercent);
+      setAnnualDepreciationNominal(defaultDrivers.annualDepreciationNominal);
+      setCapexPercent(defaultDrivers.capexPercentOfSales);
+      setNetOtherExpensePercent(defaultDrivers.netOtherExpensePercent);
+      setPassiveFinancialIncomeNominal(defaultDrivers.passiveFinancialIncomeNominal ?? 0);
+      setPassiveIncomeGrowthPct(defaultDrivers.passiveIncomeGrowthPct ?? 3.5);
+      setAnnualInterestExpenseNominal(defaultDrivers.annualInterestExpenseNominal ?? 0);
+      setCorporateTaxRate(defaultDrivers.corporateTaxRate);
+      setUsePasal31E(defaultDrivers.usePasal31E);
+      setFiscalCorrectionPercent(defaultDrivers.fiscalCorrectionPercentOfOpex);
+    } else if (
+      passiveFinancialIncomeNominal === 0 &&
+      (defaultDrivers.passiveFinancialIncomeNominal ?? 0) !== 0
+    ) {
+      // Pastikan Pos Penghasilan Lain-lain tidak pernah dibiarkan 0 apabila SPT Form 8A memiliki nilai historis
+      setPassiveFinancialIncomeNominal(defaultDrivers.passiveFinancialIncomeNominal ?? 0);
+      if (passiveIncomeGrowthPct === 0) {
+        setPassiveIncomeGrowthPct(defaultDrivers.passiveIncomeGrowthPct ?? 3.5);
+      }
+    }
+  }, [
+    baselineSignature,
+    defaultDrivers,
+    isLocked,
+    hydrationKey,
+    passiveFinancialIncomeNominal,
+    passiveIncomeGrowthPct,
+  ]);
+
+  // Accordion status
+  const [isDriversExpanded, setIsDriversExpanded] = useState<boolean>(true);
+  const [isAuditTrailExpanded, setIsAuditTrailExpanded] = useState<boolean>(true);
+
+  // Copy status
+  const [copiedType, setCopiedType] = useState<string | null>(null);
+
+  // Reset to historical baseline
+  const handleResetToBaseline = () => {
+    if (isLocked) return;
+    setCogsPercent(defaultDrivers.cogsPercentOfSales);
+    setCogsEfficiencyBps(defaultDrivers.cogsEfficiencyTrendBps);
+    setVariableSellingPercent(defaultDrivers.variableSellingPercent);
+    setFixedAdminBaseNominal(defaultDrivers.fixedAdminBaseNominal);
+    setFixedAdminInflationIndex(defaultDrivers.fixedAdminInflationIndex);
+    setVariableAdminPercent(defaultDrivers.variableAdminPercent);
+    setAnnualDepreciationNominal(defaultDrivers.annualDepreciationNominal);
+    setCapexPercent(defaultDrivers.capexPercentOfSales);
+    setNetOtherExpensePercent(defaultDrivers.netOtherExpensePercent);
+    setPassiveFinancialIncomeNominal(defaultDrivers.passiveFinancialIncomeNominal ?? 0);
+    setPassiveIncomeGrowthPct(defaultDrivers.passiveIncomeGrowthPct ?? 3.5);
+    setAnnualInterestExpenseNominal(defaultDrivers.annualInterestExpenseNominal ?? 0);
+    setCorporateTaxRate(22.0);
+    setUsePasal31E(false);
+    setFiscalCorrectionPercent(defaultDrivers.fiscalCorrectionPercentOfOpex);
+  };
+
+  // Susun konfigurasi cost drivers aktif
+  const currentDriversConfig: ProformaCostDriversConfig = useMemo(() => {
+    return {
+      cogsPercentOfSales: isPassiveEntity ? 0 : cogsPercent,
+      cogsEfficiencyTrendBps: isPassiveEntity ? 0 : cogsEfficiencyBps,
+      variableSellingPercent: isPassiveEntity ? 0 : variableSellingPercent,
+      fixedAdminBaseNominal,
+      fixedAdminInflationIndex,
+      variableAdminPercent: isPassiveEntity ? 0 : variableAdminPercent,
+      annualDepreciationNominal,
+      capexPercentOfSales: isPassiveEntity ? 0 : capexPercent,
+      depreciationOnNewCapexPercent: 12.5,
+      loanInterestRatePercent: 8.65,
+      netOtherExpensePercent: isPassiveEntity ? 0 : netOtherExpensePercent,
+      passiveFinancialIncomeNominal,
+      passiveIncomeGrowthPct,
+      annualInterestExpenseNominal,
+      corporateTaxRate,
+      usePasal31E,
+      fiscalCorrectionPercentOfOpex: fiscalCorrectionPercent,
+      activeScenario,
+    };
+  }, [
+    isPassiveEntity,
+    cogsPercent,
+    cogsEfficiencyBps,
+    variableSellingPercent,
+    fixedAdminBaseNominal,
+    fixedAdminInflationIndex,
+    variableAdminPercent,
+    annualDepreciationNominal,
+    capexPercent,
+    netOtherExpensePercent,
+    passiveFinancialIncomeNominal,
+    passiveIncomeGrowthPct,
+    annualInterestExpenseNominal,
+    corporateTaxRate,
+    usePasal31E,
+    fiscalCorrectionPercent,
+    activeScenario,
+  ]);
+
+  // Hitung Laba Rugi Proforma 5 Tahun Lengkap
+  const proformaResult = useMemo(() => {
+    return calculateProFormaIncomeStatement({
+      projectionRows,
+      baseYear,
+      baseRevenue,
+      historicalYearsData: yearsData,
+      customDrivers: currentDriversConfig,
+      companyName,
+    });
+  }, [projectionRows, baseYear, baseRevenue, yearsData, currentDriversConfig, companyName]);
+
+  const onProformaResultChangeRef = useRef(onProformaResultChange);
+  onProformaResultChangeRef.current = onProformaResultChange;
+
+  // Propagate updated proforma income result to parent/shared state
+  React.useEffect(() => {
+    onProformaResultChangeRef.current?.(proformaResult);
+  }, [proformaResult]);
+
+  // Skenario terpilih untuk tabel utama
+  const currentScenarioData = useMemo(() => {
+    if (activeScenario === 'Optimistis') return proformaResult.optimistic;
+    if (activeScenario === 'Pesimistis') return proformaResult.pessimistic;
+    return proformaResult.baseCase;
+  }, [proformaResult, activeScenario]);
+
+  const baseActual = proformaResult.historicalBaseline.baseYearActuals;
+
+  // Formatter helpers
+  const fmtRp = (val: number) => formatCurrency(val, displayUnit);
+
+  // Format angka bertanda: positif tampil normal, negatif dalam tanda kurung (Rp ...)
+  const fmtSigned = (val: number) => {
+    const rounded = Math.round(val);
+    if (rounded === 0) return formatCurrency(0, displayUnit);
+    if (rounded < 0) return `(${formatCurrency(Math.abs(rounded), displayUnit)})`;
+    return formatCurrency(rounded, displayUnit);
+  };
+
+  // Format khusus baris beban/pengurang: nilai > 0 ditampilkan dalam tanda kurung (...)
+  const fmtExpense = (val: number) => {
+    const abs = Math.abs(Math.round(val));
+    if (abs === 0) return formatCurrency(0, displayUnit);
+    return `(${formatCurrency(abs, displayUnit)})`;
+  };
+
+  // Copy handlers
+  const handleCopyMarkdown = () => {
+    const md = generateProformaMarkdownTable(proformaResult, activeScenario);
+    navigator.clipboard.writeText(md);
+    setCopiedType('md');
+    setTimeout(() => setCopiedType(null), 2500);
+  };
+
+  const handleCopyTSV = () => {
+    const tsv = generateProformaTSV(proformaResult, activeScenario);
+    navigator.clipboard.writeText(tsv);
+    setCopiedType('tsv');
+    setTimeout(() => setCopiedType(null), 2500);
+  };
+
+  const handleCopyAuditNarrative = () => {
+    const { taxAuditTrail } = proformaResult;
+    const text = `CATATAN KEPATUHAN & DEFENSIBILITAS PAJAK (TAX AUDIT TRAIL)
+LAPORAN LABA RUGI PROFORMA 5 TAHUN (T+1 s.d. T+5)
+ENTITAS: ${companyName}
+PERIODE PROYEKSI: ${baseYear + 1} s.d. ${baseYear + 5}
+
+1. DASAR HUKUM & STANDAR REGULASI
+${taxAuditTrail.dasarHukum.map((d) => '- ' + d).join('\n')}
+
+2. JUSTIFIKASI HARGA POKOK PENJUALAN (HPP) & MARJIN LABA KOTOR (GPM)
+${taxAuditTrail.justifikasiHPPdanGrossMargin}
+
+3. DEKOMPOSISI BIAYA OPERASIONAL (OPEX) & MARJIN OPERASIONAL (EBIT MARGIN)
+${taxAuditTrail.justifikasiOpexDanOperatingMargin}
+
+4. PERLAKUAN FISKAL, PENDAPATAN LAIN-LAIN, EBT & PPH BADAN (22%)
+${taxAuditTrail.perlakuanFiskalDanPajakBadan}
+
+5. PENGUJIAN METODE TNMM & INDIKATOR LABA (PROFIT LEVEL INDICATOR / PLI)
+${taxAuditTrail.pengujianTNMMDanPLI}
+
+6. KESIMPULAN KEPATUHAN & DEFENSIBILITAS PENILAIAN TRANSFER PRICING
+${taxAuditTrail.kesimpulanKepatuhanTransferPricing}
+`;
+    navigator.clipboard.writeText(text);
+    setCopiedType('narrative');
+    setTimeout(() => setCopiedType(null), 2500);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* Banner & Input Fokus Proyeksi Pendapatan Lain-lain (SPT Form 8A) */}
+      <div className="p-4 sm:p-5 rounded-2xl bg-indigo-50/80 dark:bg-indigo-950/50 border-2 border-indigo-200 dark:border-indigo-800/80 shadow-xs space-y-4">
+        <div className="flex items-start gap-3">
+          <div className="p-2 rounded-xl bg-indigo-600/15 text-indigo-700 dark:text-indigo-300 shrink-0 mt-0.5">
+            <Landmark className="w-5 h-5" />
+          </div>
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2 py-0.5 rounded-md bg-indigo-600 text-white font-bold text-[10px] uppercase font-mono tracking-wider">
+                Sinkronisasi Pos 10 SPT Form 8A · Pendapatan / (Beban) Lain-lain
+              </span>
+              {isPassiveEntity && (
+                <span className="px-2 py-0.5 rounded-md bg-amber-600 text-white font-bold text-[10px] uppercase font-mono tracking-wider">
+                  Entitas Holding / Non-Operasional (Penjualan = Rp 0)
+                </span>
+              )}
+            </div>
+            <p className="text-xs sm:text-sm font-semibold text-slate-900 dark:text-slate-100 leading-relaxed">
+              Proyeksi Pos Penghasilan / (Beban) Lain-lain (T+1 s.d. T+5) mengacu langsung pada tren historis SPT Form 8A (Basis {baseYear}:{' '}
+              <span className="text-indigo-700 dark:text-indigo-300 font-mono">
+                {fmtSigned(
+                  historicalBaseline.latestOtherIncomeNominal ||
+                    historicalBaseline.avgPassiveFinancialIncomeNominal ||
+                    0
+                )}
+              </span>
+              ).
+            </p>
+            <p className="text-[11px] text-slate-600 dark:text-slate-300">
+              Baris <strong>Laba Sebelum Pajak (EBT)</strong> dihitung presisi dengan rumus{' '}
+              <code>EBT = EBIT + Proyeksi Pendapatan Lain-lain - Beban Bunga</code>, kemudian diperhitungkan{' '}
+              <strong>Koreksi Fiskal Positif</strong> untuk memperoleh <strong>PhKP</strong> dan{' '}
+              <strong>Beban PPh Badan ({corporateTaxRate}%)</strong> secara proporsional.
+            </p>
+          </div>
+        </div>
+
+        <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-2 border-t border-indigo-200/80 dark:border-indigo-800/60">
+          <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-indigo-200 dark:border-indigo-800/80 space-y-1">
+            <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+              Basis Pendapatan / (Beban) Lain-lain (Rp)
+            </label>
+            <input
+              type="number"
+              disabled={isLocked}
+              value={passiveFinancialIncomeNominal}
+              onChange={(e) => setPassiveFinancialIncomeNominal(Number(e.target.value) || 0)}
+              placeholder="Contoh: 5000000000"
+              className="w-full px-3 py-1.5 text-xs font-mono font-bold rounded-lg border border-indigo-300 dark:border-indigo-700 bg-slate-50 dark:bg-slate-800 text-indigo-950 dark:text-indigo-100"
+            />
+            <span className="text-[10px] text-slate-500 block">
+              Historis SPT Form 8A: {fmtSigned(defaultDrivers.passiveFinancialIncomeNominal ?? 0)}
+            </span>
+          </div>
+
+          <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-indigo-200 dark:border-indigo-800/80 space-y-1">
+            <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+              Tren Pertumbuhan Pendapatan Lain (% / Thn)
+            </label>
+            <input
+              type="number"
+              step="0.25"
+              disabled={isLocked}
+              value={passiveIncomeGrowthPct}
+              onChange={(e) => setPassiveIncomeGrowthPct(Number(e.target.value) || 0)}
+              placeholder="3.5"
+              className="w-full px-3 py-1.5 text-xs font-mono font-bold rounded-lg border border-indigo-300 dark:border-indigo-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+            />
+            <span className="text-[10px] text-slate-500 block">
+              Tren pertumbuhan majemuk T+1 s.d. T+5
+            </span>
+          </div>
+
+          <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-indigo-200 dark:border-indigo-800/80 space-y-1">
+            <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+              Beban Bunga Pinjaman Tahunan (Rp)
+            </label>
+            <input
+              type="number"
+              disabled={isLocked}
+              value={annualInterestExpenseNominal}
+              onChange={(e) =>
+                setAnnualInterestExpenseNominal(Math.max(0, Number(e.target.value) || 0))
+              }
+              placeholder="0"
+              className="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+            />
+            <span className="text-[10px] text-slate-500 block">
+              Pengurang EBT (Beban Bunga Finansial)
+            </span>
+          </div>
+
+          <div className="bg-white dark:bg-slate-900 p-3 rounded-xl border border-indigo-200 dark:border-indigo-800/80 space-y-1">
+            <label className="block text-[11px] font-bold text-slate-700 dark:text-slate-200">
+              Basis Beban Umum & Adm. Tetap (Rp)
+            </label>
+            <input
+              type="number"
+              disabled={isLocked}
+              value={fixedAdminBaseNominal}
+              onChange={(e) => setFixedAdminBaseNominal(Number(e.target.value) || 0)}
+              placeholder="0"
+              className="w-full px-3 py-1.5 text-xs font-mono rounded-lg border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 text-slate-900 dark:text-slate-100"
+            />
+            <span className="text-[10px] text-slate-500 block">
+              Historis SPT Form 8A: {fmtSigned(defaultDrivers.fixedAdminBaseNominal)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Top Banner / Hero Card */}
+      <div className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-indigo-950 to-slate-900 rounded-2xl p-6 text-white shadow-xl border border-indigo-800/40">
+        <div className="absolute top-0 right-0 -mr-16 -mt-16 w-80 h-80 rounded-full bg-indigo-500/10 blur-3xl pointer-events-none" />
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-3xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-indigo-500/20 border border-indigo-400/30 text-indigo-300 text-xs font-semibold uppercase tracking-wider">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Standar Penilaian SPI 330, SE-54/PJ/2016 & Kepatuhan Fiskal UU HPP</span>
+            </div>
+            <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">
+              Modul Proyeksi Laporan Laba Rugi (Pro Forma Income Statement)
+            </h2>
+            <p className="text-slate-300 text-sm leading-relaxed">
+              Model proyeksi laba rugi 5 tahun ke depan ($T+1$ s.d. $T+5$) yang selaras dengan SPT Tahunan Form 8A:
+              Penjualan Bersih → Laba Kotor → OPEX → EBIT → Pendapatan Lain-lain → EBT → PPh Badan (22%) → Laba Bersih (EAT).
+            </p>
+          </div>
+
+          {/* Quick Actions */}
+          <div className="flex flex-wrap md:flex-col items-stretch gap-2 shrink-0">
+            <button
+              onClick={handleCopyMarkdown}
+              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-all shadow-xs"
+              title="Salin tabel laba rugi proforma dalam format Markdown"
+            >
+              {copiedType === 'md' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              <span>{copiedType === 'md' ? 'Tersalin ke Clipboard' : 'Salin Tabel Markdown'}</span>
+            </button>
+            <button
+              onClick={handleCopyTSV}
+              className="px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-500 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-all shadow-xs"
+              title="Salin matriks Excel (TSV)"
+            >
+              {copiedType === 'tsv' ? (
+                <Check className="w-3.5 h-3.5 text-white" />
+              ) : (
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+              )}
+              <span>{copiedType === 'tsv' ? 'Matriks Tersalin!' : 'Salin ke Excel (TSV)'}</span>
+            </button>
+            <button
+              onClick={handleCopyAuditNarrative}
+              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-medium text-slate-200 flex items-center justify-center gap-2 transition-all"
+              title="Salin narasi defensibilitas pemeriksaan pajak"
+            >
+              {copiedType === 'narrative' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-400" />
+              ) : (
+                <BookOpen className="w-3.5 h-3.5" />
+              )}
+              <span>{copiedType === 'narrative' ? 'Narasi Tersalin!' : 'Salin Tax Audit Trail'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* KPI Highlight Strip: 4 Metric Cards for Active Scenario */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Card 1: Total EBIT 5-Thn */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Laba Usaha (EBIT) T+1</span>
+            <span className="px-1.5 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold text-[10px]">
+              {activeScenario}
+            </span>
+          </div>
+          <div className="text-xl font-bold text-slate-900 dark:text-slate-100 truncate">
+            {fmtSigned(currentScenarioData.years[0]?.operatingIncomeEBIT || 0)}
+          </div>
+          <div className="text-[11px] text-slate-500 flex items-center justify-between">
+            <span>Total EBIT 5-Thn:</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-300">
+              {fmtSigned(currentScenarioData.total5YearEBIT)}
+            </span>
+          </div>
+        </div>
+
+        {/* Card 2: Proyeksi Pendapatan Lain-lain */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Pendapatan Lain-lain (T+1)</span>
+            <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-mono font-bold">
+              Pos 10 SPT 8A
+            </span>
+          </div>
+          <div className="text-xl font-bold text-indigo-600 dark:text-indigo-400 truncate">
+            {fmtSigned(currentScenarioData.years[0]?.otherIncome || 0)}
+          </div>
+          <div className="text-[11px] text-slate-500 flex items-center justify-between">
+            <span>Total 5-Thn:</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-300">
+              {fmtSigned(currentScenarioData.total5YearOtherIncome)}
+            </span>
+          </div>
+        </div>
+
+        {/* Card 3: EBT & Corporate Tax Expense (PPh Badan 22%) */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Beban PPh Badan (T+1)</span>
+            <span className="text-[10px] text-rose-600 dark:text-rose-400 font-mono font-bold">
+              Tarif: {corporateTaxRate}%
+            </span>
+          </div>
+          <div className="text-xl font-bold text-rose-600 dark:text-rose-400 truncate">
+            {fmtExpense(currentScenarioData.years[0]?.corporateTaxExpense || 0)}
+          </div>
+          <div className="text-[11px] text-slate-500 flex items-center justify-between">
+            <span>Total PPh 5-Thn:</span>
+            <span className="font-semibold text-rose-700 dark:text-rose-300">
+              {fmtExpense(currentScenarioData.total5YearTax)}
+            </span>
+          </div>
+        </div>
+
+        {/* Card 4: Net Income (EAT) */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Laba Bersih / EAT (T+1)</span>
+            <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold text-[10px]">
+              Setelah Pajak
+            </span>
+          </div>
+          <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400 truncate">
+            {fmtSigned(currentScenarioData.years[0]?.netIncome || 0)}
+          </div>
+          <div className="text-[11px] text-slate-500 flex items-center justify-between">
+            <span>Total EAT 5-Thn:</span>
+            <span className="font-semibold text-emerald-700 dark:text-emerald-300">
+              {fmtSigned(currentScenarioData.total5YearNetIncome)}
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* Section 1: Metodologi & Kalibrasi Komponen Biaya (Cost Drivers Panel) */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div
+          onClick={() => setIsDriversExpanded(!isDriversExpanded)}
+          className="p-5 flex items-center justify-between cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors border-b border-slate-100 dark:border-slate-800"
+        >
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+              <Sliders className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                1. Metodologi & Parameter Penggerak Laba Rugi (Cost Drivers, Other Income & Tax Settings)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Kalibrasi HPP, OPEX, Penyusutan, Proyeksi Pendapatan Lain-lain (SPT Form 8A), Koreksi Fiskal & PPh Badan (22%)
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                handleResetToBaseline();
+              }}
+              className="text-xs text-indigo-600 dark:text-indigo-400 hover:text-indigo-700 flex items-center gap-1 font-semibold"
+              title="Reset ke rata-rata historis SPT Form 8A"
+            >
+              <RefreshCw className="w-3 h-3" />
+              <span>Reset ke Historis SPT 8A</span>
+            </button>
+            {isDriversExpanded ? (
+              <ChevronUp className="w-4 h-4 text-slate-400" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-slate-400" />
+            )}
+          </div>
+        </div>
+
+        {isDriversExpanded && (
+          <div className="p-6 space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6">
+              {/* Parameter Group A: HPP / COGS */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+                    <PieChart className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>A. Harga Pokok Penjualan (HPP)</span>
+                  </span>
+                  <span className="text-[10px] text-slate-400">
+                    Historis: {historicalBaseline.avgCogsPercent}%
+                  </span>
+                </div>
+
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs items-center">
+                    <span className="text-slate-600 dark:text-slate-400">Rasio HPP (% of Sales):</span>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        step="0.1"
+                        min="0"
+                        max="100"
+                        value={cogsPercent}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          setCogsPercent(Number.isNaN(val) ? 0 : val);
+                        }}
+                        className="w-16 px-1.5 py-0.5 text-xs border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-slate-800 font-mono font-bold text-right text-slate-900 dark:text-slate-100"
+                      />
+                      <span className="text-xs font-mono text-slate-500">%</span>
+                    </div>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.0"
+                    max="95.0"
+                    step="0.5"
+                    value={cogsPercent}
+                    onChange={(e) => setCogsPercent(parseFloat(e.target.value))}
+                    className="w-full accent-indigo-600 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-400">
+                    <span>Efisien (40%)</span>
+                    <span>Marjin Kotor: {(100 - cogsPercent).toFixed(1)}%</span>
+                    <span>Tinggi (70%)</span>
+                  </div>
+                </div>
+
+                <div className="space-y-1 pt-1 border-t border-slate-200 dark:border-slate-700">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Tren Efisiensi Bahan Baku (bps/thn):
+                    </span>
+                    <span className="font-mono text-xs">{cogsEfficiencyBps} bps</span>
+                  </div>
+                  <input
+                    type="number"
+                    step="10"
+                    value={cogsEfficiencyBps}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setCogsEfficiencyBps(Number.isNaN(val) ? 0 : val);
+                    }}
+                    className="w-full px-2.5 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 font-mono text-right"
+                    placeholder="0"
+                  />
+                </div>
+              </div>
+
+              {/* Parameter Group B: OPEX (Tetap vs Variabel) */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+                    <Layers className="w-3.5 h-3.5 text-emerald-600" />
+                    <span>B. Beban Operasional (OPEX)</span>
+                  </span>
+                  <span className="text-[10px] text-slate-400">Tetap & Variabel</span>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Beban Penjualan Variabel (% of Sales):
+                    </span>
+                    <span className="font-mono font-bold text-slate-900 dark:text-slate-100">
+                      {variableSellingPercent.toFixed(1)}%
+                    </span>
+                  </div>
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={variableSellingPercent}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setVariableSellingPercent(Number.isNaN(val) ? 0 : val);
+                    }}
+                    className="w-full px-2.5 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 font-mono text-right"
+                  />
+                </div>
+
+                <div className="space-y-1 pt-1 border-t border-slate-200 dark:border-slate-700">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      G&A Tetap (Basis Nominal Rp):
+                    </span>
+                    <span className="font-mono text-[11px] text-indigo-600 font-semibold">
+                      {fmtSigned(fixedAdminBaseNominal)}
+                    </span>
+                  </div>
+                  <div className="grid grid-cols-2 gap-2">
+                    <input
+                      type="number"
+                      value={fixedAdminBaseNominal}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        setFixedAdminBaseNominal(Number.isNaN(val) ? 0 : val);
+                      }}
+                      className="w-full px-2 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 font-mono text-right"
+                    />
+                    <div className="flex items-center gap-1 text-[11px] text-slate-500">
+                      <span>Inflasi:</span>
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={fixedAdminInflationIndex}
+                        onChange={(e) => {
+                          const val = parseFloat(e.target.value);
+                          setFixedAdminInflationIndex(Number.isNaN(val) ? 0 : val);
+                        }}
+                        className="w-14 px-1 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-slate-800 font-mono text-right"
+                      />
+                      <span>%</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-1 pt-1 border-t border-slate-200 dark:border-slate-700">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Penyusutan Eksisting (Rp / thn):
+                    </span>
+                    <span className="font-mono text-xs text-slate-900 dark:text-slate-100">
+                      {fmtSigned(annualDepreciationNominal)}
+                    </span>
+                  </div>
+                  <input
+                    type="number"
+                    value={annualDepreciationNominal}
+                    onChange={(e) =>
+                      setAnnualDepreciationNominal(parseFloat(e.target.value) || 0)
+                    }
+                    className="w-full px-2.5 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 font-mono text-right"
+                  />
+                </div>
+              </div>
+
+              {/* Parameter Group C: Pendapatan Lain-lain, EBT & Pajak PPh Badan (22%) */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-3">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+                    <Calculator className="w-3.5 h-3.5 text-amber-600" />
+                    <span>C. Pendapatan Lain & PPh Badan</span>
+                  </span>
+                  <span className="text-[10px] text-emerald-600 font-mono font-bold">
+                    UU HPP 22%
+                  </span>
+                </div>
+
+                <div className="space-y-1">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Basis Pendapatan Lain-lain (Rp):
+                    </span>
+                    <span className="font-mono text-[11px] font-bold text-indigo-600">
+                      {fmtSigned(passiveFinancialIncomeNominal)}
+                    </span>
+                  </div>
+                  <input
+                    type="number"
+                    value={passiveFinancialIncomeNominal}
+                    onChange={(e) =>
+                      setPassiveFinancialIncomeNominal(parseFloat(e.target.value) || 0)
+                    }
+                    className="w-full px-2.5 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 font-mono text-right font-bold"
+                  />
+                  <div className="flex justify-between items-center text-[11px] text-slate-500 pt-1">
+                    <span>Tren Pertumbuhan Lain-lain:</span>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        step="0.25"
+                        value={passiveIncomeGrowthPct}
+                        onChange={(e) =>
+                          setPassiveIncomeGrowthPct(parseFloat(e.target.value) || 0)
+                        }
+                        className="w-16 px-1 py-0.5 text-xs border border-slate-200 dark:border-slate-700 rounded bg-white dark:bg-slate-800 font-mono text-right"
+                      />
+                      <span>%/thn</span>
+                    </div>
+                  </div>
+                </div>
+
+                <div className="space-y-1.5 pt-1 border-t border-slate-200 dark:border-slate-700">
+                  <div className="flex justify-between items-center text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">Tarif PPh Badan (%):</span>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        step="1"
+                        value={corporateTaxRate}
+                        onChange={(e) => setCorporateTaxRate(parseFloat(e.target.value) || 22)}
+                        className="w-14 px-1.5 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 font-mono text-right font-bold text-emerald-600"
+                      />
+                      <span className="text-xs text-slate-500 font-mono">%</span>
+                    </div>
+                  </div>
+
+                  <div className="flex items-center justify-between text-xs pt-1">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Koreksi Fiskal Positif:
+                    </span>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        step="0.5"
+                        value={fiscalCorrectionPercent}
+                        onChange={(e) =>
+                          setFiscalCorrectionPercent(parseFloat(e.target.value) || 0)
+                        }
+                        className="w-14 px-1.5 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 font-mono text-right"
+                      />
+                      <span className="text-xs text-slate-500 font-mono">% opex</span>
+                    </div>
+                  </div>
+
+                  <label className="flex items-center gap-2 pt-1 text-[11px] text-slate-600 dark:text-slate-400 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={usePasal31E}
+                      onChange={(e) => setUsePasal31E(e.target.checked)}
+                      className="rounded border-slate-300 text-indigo-600"
+                    />
+                    <span>Terapkan Fasilitas Pasal 31E (Peredaran Bruto ≤ Rp 50M)</span>
+                  </label>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Section 2: Tabel Matriks Proforma Laba Rugi (Horison T+1 s.d. T+5) */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div className="p-5 flex flex-col md:flex-row md:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <FileSpreadsheet className="w-5 h-5 text-indigo-600" />
+              <span>Tabel Proforma Laporan Laba Rugi (Horison T+1 s.d. T+5)</span>
+            </h3>
+            <p className="text-xs text-slate-500">
+              Urutan Standar Penilaian Pajak: Penjualan Bersih → Laba Kotor → OPEX → EBIT → Pendapatan Lain-lain → EBT → Pajak (22%) → Laba Bersih
+            </p>
+          </div>
+
+          {/* Skenario Selector Buttons */}
+          <div className="flex items-center gap-2 flex-wrap">
+            <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs">
+              <button
+                onClick={() => setActiveScenario('Base Case')}
+                className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
+                  activeScenario === 'Base Case'
+                    ? 'bg-emerald-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                Base Case (Wajar)
+              </button>
+              <button
+                onClick={() => setActiveScenario('Optimistis')}
+                className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
+                  activeScenario === 'Optimistis'
+                    ? 'bg-blue-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                Optimistis (Upside)
+              </button>
+              <button
+                onClick={() => setActiveScenario('Pesimistis')}
+                className={`px-3 py-1.5 rounded-lg font-bold transition-colors ${
+                  activeScenario === 'Pesimistis'
+                    ? 'bg-rose-600 text-white shadow-xs'
+                    : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+                }`}
+              >
+                Pesimistis (Downside)
+              </button>
+            </div>
+
+            <button
+              onClick={handleCopyMarkdown}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 flex items-center gap-1.5 transition-colors"
+            >
+              {copiedType === 'md' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              <span>{copiedType === 'md' ? 'Tersalin' : 'Markdown'}</span>
+            </button>
+            <button
+              onClick={handleCopyTSV}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 border border-indigo-200 dark:border-indigo-800 text-indigo-700 dark:text-indigo-300 flex items-center gap-1.5 transition-colors"
+            >
+              {copiedType === 'tsv' ? (
+                <Check className="w-3.5 h-3.5 text-indigo-600" />
+              ) : (
+                <FileSpreadsheet className="w-3.5 h-3.5" />
+              )}
+              <span>{copiedType === 'tsv' ? 'Tersalin' : 'Excel (TSV)'}</span>
+            </button>
+          </div>
+        </div>
+
+        {/* Pro Forma Table */}
+        <div className="overflow-x-auto">
+          <table id="table-proforma-labarugi" className="w-full text-xs text-left">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-b border-slate-200 dark:border-slate-700 font-bold">
+                <th className="py-3 px-4 min-w-[270px]">Pos Laporan Laba Rugi Proforma</th>
+                <th className="py-3 px-3 text-right bg-slate-100/70 dark:bg-slate-800 font-mono min-w-[125px]">
+                  <div>Basis ({baseYear})</div>
+                  <div className="text-[10px] font-normal text-slate-500">SPT Form 8A</div>
+                </th>
+                {currentScenarioData.years.map((y) => (
+                  <th key={y.yearIndex} className="py-3 px-3 text-right font-mono min-w-[130px]">
+                    <div>{y.label}</div>
+                  </th>
+                ))}
+                <th className="py-3 px-4 text-right bg-indigo-100/60 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-200 font-mono font-extrabold min-w-[135px]">
+                  <div>5-Yr Total / Avg</div>
+                  <div className="text-[10px] font-normal text-indigo-700 dark:text-indigo-300">
+                    Akumulasi T+1..T+5
+                  </div>
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {/* 1. PENJUALAN BERSIH (NET REVENUE) */}
+              <tr className="bg-indigo-50/30 dark:bg-indigo-950/20 font-bold">
+                <td className="py-3 px-4 text-indigo-900 dark:text-indigo-300 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-indigo-200 dark:bg-indigo-900 text-indigo-800 dark:text-indigo-200 flex items-center justify-center text-[10px]">
+                    1
+                  </span>
+                  <span>PENJUALAN BERSIH (NET REVENUE)</span>
+                </td>
+                <td className="py-3 px-3 text-right font-mono bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual ? fmtSigned(baseActual.revenue) : fmtSigned(baseRevenue)}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td
+                    key={y.yearIndex}
+                    className="py-3 px-3 text-right font-mono text-indigo-950 dark:text-indigo-100"
+                  >
+                    {fmtSigned(y.revenue)}
+                  </td>
+                ))}
+                <td className="py-3 px-4 text-right font-mono font-extrabold text-indigo-900 dark:text-indigo-200 bg-indigo-50/50 dark:bg-indigo-950/40">
+                  {fmtSigned(currentScenarioData.total5YearRevenue)}
+                </td>
+              </tr>
+
+              {/* Sub-row: Pertumbuhan Penjualan YoY % */}
+              <tr className="text-slate-500 hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                <td className="py-1.5 px-4 pl-9 text-[11px] flex items-center gap-1.5">
+                  <span>↳ Pertumbuhan Penjualan YoY (%)</span>
+                  <span
+                    className="cursor-help text-slate-400 hover:text-indigo-600 transition-colors"
+                    title="Persentase pertumbuhan tahunan Penjualan Bersih"
+                  >
+                    <Info className="w-3 h-3" />
+                  </span>
+                </td>
+                <td className="py-1.5 px-3 text-right font-mono text-slate-400 bg-slate-50/50 dark:bg-slate-800/30">
+                  -
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td
+                    key={y.yearIndex}
+                    className="py-1.5 px-3 text-right font-mono text-emerald-600 dark:text-emerald-400 font-semibold"
+                  >
+                    {y.revenueGrowthPct >= 0 ? '+' : ''}
+                    {y.revenueGrowthPct.toFixed(2)}%
+                  </td>
+                ))}
+                <td className="py-1.5 px-4 text-right font-mono font-bold text-emerald-700 dark:text-emerald-300 bg-indigo-50/50 dark:bg-indigo-950/40">
+                  CAGR: {currentScenarioData.cagr5YearRevenue >= 0 ? '+' : ''}
+                  {currentScenarioData.cagr5YearRevenue.toFixed(2)}%
+                </td>
+              </tr>
+
+              {/* Sub-row: (-) Harga Pokok Penjualan (HPP / COGS) */}
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                <td className="py-2.5 px-4 pl-9 text-slate-700 dark:text-slate-300 font-medium">
+                  ↳ (-) Harga Pokok Penjualan (HPP / COGS)
+                </td>
+                <td className="py-2.5 px-3 text-right font-mono text-slate-600 bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual
+                    ? fmtExpense(baseActual.cogs)
+                    : fmtExpense(Math.round((baseRevenue * historicalBaseline.avgCogsPercent) / 100))}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td
+                    key={y.yearIndex}
+                    className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-300"
+                  >
+                    {fmtExpense(y.cogs)}
+                  </td>
+                ))}
+                <td className="py-2.5 px-4 text-right font-mono text-slate-700 dark:text-slate-300 bg-indigo-50/50 dark:bg-indigo-950/40">
+                  {fmtExpense(currentScenarioData.total5YearCogs)}
+                </td>
+              </tr>
+
+              {/* 2. LABA KOTOR (GROSS PROFIT) */}
+              <tr className="bg-emerald-50/40 dark:bg-emerald-950/20 font-bold border-t border-b border-slate-200 dark:border-slate-700">
+                <td className="py-2.5 px-4 text-emerald-900 dark:text-emerald-300 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-emerald-200 dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200 flex items-center justify-center text-[10px]">
+                      2
+                    </span>
+                    <span>LABA KOTOR (GROSS PROFIT)</span>
+                  </div>
+                  <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400">
+                    GPM %
+                  </span>
+                </td>
+                <td className="py-2.5 px-3 text-right font-mono text-emerald-800 dark:text-emerald-300 bg-slate-50/50 dark:bg-slate-800/30">
+                  <div>
+                    {baseActual
+                      ? fmtSigned(baseActual.grossProfit)
+                      : fmtSigned(
+                          Math.round((baseRevenue * (100 - historicalBaseline.avgCogsPercent)) / 100)
+                        )}
+                  </div>
+                  <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-normal">
+                    {baseActual ? `${baseActual.grossMarginPct.toFixed(2)}%` : ''}
+                  </div>
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td
+                    key={y.yearIndex}
+                    className="py-2.5 px-3 text-right font-mono font-bold text-emerald-800 dark:text-emerald-200"
+                  >
+                    <div>{fmtSigned(y.grossProfit)}</div>
+                    <div className="text-[10px] text-emerald-600 dark:text-emerald-400 font-normal">
+                      {y.grossProfitMargin.toFixed(2)}%
+                    </div>
+                  </td>
+                ))}
+                <td className="py-2.5 px-4 text-right font-mono font-extrabold text-emerald-900 dark:text-emerald-200 bg-emerald-100/50 dark:bg-emerald-950/40">
+                  <div>{fmtSigned(currentScenarioData.total5YearGrossProfit)}</div>
+                  <div className="text-[10px] text-emerald-700 font-normal">
+                    Avg: {currentScenarioData.avgGrossMargin.toFixed(2)}%
+                  </div>
+                </td>
+              </tr>
+
+              {/* 3. BEBAN OPERASIONAL (OPEX) */}
+              <tr className="bg-rose-50/30 dark:bg-rose-950/20 font-bold text-slate-800 dark:text-slate-200">
+                <td className="py-2.5 px-4 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-rose-200 dark:bg-rose-900 text-rose-800 dark:text-rose-200 flex items-center justify-center text-[10px]">
+                    3
+                  </span>
+                  <span>BEBAN OPERASIONAL (OPEX)</span>
+                </td>
+                <td className="py-2.5 px-3 text-right font-mono text-rose-700 dark:text-rose-300 bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual ? fmtExpense(baseActual.totalOpex) : '-'}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td
+                    key={y.yearIndex}
+                    className="py-2.5 px-3 text-right font-mono text-rose-700 dark:text-rose-300"
+                  >
+                    {fmtExpense(y.totalOpex)}
+                  </td>
+                ))}
+                <td className="py-2.5 px-4 text-right font-mono font-extrabold text-rose-800 dark:text-rose-200 bg-indigo-50/50 dark:bg-indigo-950/40">
+                  {fmtExpense(currentScenarioData.total5YearOpex)}
+                </td>
+              </tr>
+
+              {/* Sub-rows OPEX */}
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 text-slate-600 dark:text-slate-400">
+                <td className="py-2 px-4 pl-9 text-xs">
+                  ↳ a. Beban Penjualan (Pemasaran & Logistik)
+                </td>
+                <td className="py-2 px-3 text-right font-mono text-[11px] bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual ? fmtExpense(baseActual.sellingExpense) : '-'}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td key={y.yearIndex} className="py-2 px-3 text-right font-mono text-[11px]">
+                    {fmtExpense(y.sellingExpense)}
+                  </td>
+                ))}
+                <td className="py-2 px-4 text-right font-mono text-[11px] text-slate-600 dark:text-slate-400 bg-indigo-50/50 dark:bg-indigo-950/40">
+                  {fmtExpense(currentScenarioData.total5YearSellingExpense)}
+                </td>
+              </tr>
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 text-slate-600 dark:text-slate-400">
+                <td className="py-2 px-4 pl-9 text-xs">
+                  ↳ b. Beban Umum & Administrasi (Tetap + Variabel)
+                </td>
+                <td className="py-2 px-3 text-right font-mono text-[11px] bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual ? fmtExpense(baseActual.adminExpense) : '-'}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td key={y.yearIndex} className="py-2 px-3 text-right font-mono text-[11px]">
+                    {fmtExpense(y.adminExpense)}
+                  </td>
+                ))}
+                <td className="py-2 px-4 text-right font-mono text-[11px] text-slate-600 dark:text-slate-400 bg-indigo-50/50 dark:bg-indigo-950/40">
+                  {fmtExpense(currentScenarioData.total5YearAdminExpense)}
+                </td>
+              </tr>
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 text-slate-600 dark:text-slate-400">
+                <td className="py-2 px-4 pl-9 text-xs">
+                  ↳ c. Beban Penyusutan & Amortisasi (Depreciation)
+                </td>
+                <td className="py-2 px-3 text-right font-mono text-[11px] bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual ? fmtExpense(baseActual.depreciationExpense) : '-'}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td key={y.yearIndex} className="py-2 px-3 text-right font-mono text-[11px]">
+                    {fmtExpense(y.depreciationExpense)}
+                  </td>
+                ))}
+                <td className="py-2 px-4 text-right font-mono text-[11px] text-slate-600 dark:text-slate-400 bg-indigo-50/50 dark:bg-indigo-950/40">
+                  {fmtExpense(currentScenarioData.total5YearDepreciation)}
+                </td>
+              </tr>
+
+              {/* 4. LABA USAHA / OPERASIONAL (EBIT) */}
+              <tr className="bg-indigo-50/50 dark:bg-indigo-950/30 font-bold border-t border-b border-indigo-200 dark:border-indigo-800">
+                <td className="py-3 px-4 text-indigo-950 dark:text-indigo-200 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-indigo-300 dark:bg-indigo-800 text-indigo-900 dark:text-indigo-100 flex items-center justify-center text-[10px]">
+                      4
+                    </span>
+                    <span>LABA USAHA / OPERASIONAL (EBIT)</span>
+                  </div>
+                  <span className="text-[10px] font-mono text-indigo-700 dark:text-indigo-400">
+                    EBIT Margin
+                  </span>
+                </td>
+                <td className="py-3 px-3 text-right font-mono bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual
+                    ? fmtSigned(baseActual.operatingIncomeEBIT)
+                    : fmtSigned(Math.round((baseRevenue * historicalBaseline.avgEbitMargin) / 100))}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td
+                    key={y.yearIndex}
+                    className={`py-3 px-3 text-right font-mono font-bold ${
+                      y.operatingIncomeEBIT < 0
+                        ? 'text-rose-700 dark:text-rose-300'
+                        : 'text-indigo-900 dark:text-indigo-200'
+                    }`}
+                  >
+                    <div>{fmtSigned(y.operatingIncomeEBIT)}</div>
+                    <div className="text-[10px] text-indigo-600 dark:text-indigo-400 font-normal">
+                      {y.ebitMargin.toFixed(2)}%
+                    </div>
+                  </td>
+                ))}
+                <td className="py-3 px-4 text-right font-mono font-extrabold text-indigo-900 dark:text-indigo-200 bg-indigo-100/60 dark:bg-indigo-950/50">
+                  <div>{fmtSigned(currentScenarioData.total5YearEBIT)}</div>
+                  <div className="text-[10px] text-indigo-700 font-normal">
+                    Avg: {currentScenarioData.avgEbitMargin.toFixed(2)}%
+                  </div>
+                </td>
+              </tr>
+
+              {/* Sub-row: EBITDA Callout */}
+              <tr className="text-slate-500 hover:bg-slate-50/50 dark:hover:bg-slate-800/30">
+                <td className="py-1.5 px-4 pl-9 text-[11px] font-medium text-slate-500">
+                  ↳ Memo: EBITDA (EBIT + Penyusutan)
+                </td>
+                <td className="py-1.5 px-3 text-right font-mono text-[11px] text-slate-600 bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual ? fmtSigned(baseActual.ebitda) : '-'}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td
+                    key={y.yearIndex}
+                    className="py-1.5 px-3 text-right font-mono text-[11px] text-slate-600 dark:text-slate-400"
+                  >
+                    {fmtSigned(y.ebitda)}
+                  </td>
+                ))}
+                <td className="py-1.5 px-4 text-right font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-indigo-50/50 dark:bg-indigo-950/40">
+                  {fmtSigned(currentScenarioData.total5YearEBITDA)}
+                </td>
+              </tr>
+
+              {/* 5. PENDAPATAN / (BEBAN) LAIN-LAIN */}
+              <tr className="bg-emerald-50/30 dark:bg-emerald-950/20 font-bold text-slate-900 dark:text-slate-100">
+                <td className="py-2.5 px-4 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-emerald-200 dark:bg-emerald-900 text-emerald-800 dark:text-emerald-200 flex items-center justify-center text-[10px]">
+                      5
+                    </span>
+                    <span>PENDAPATAN / (BEBAN) LAIN-LAIN</span>
+                  </div>
+                  <span className="text-[10px] font-mono text-emerald-700 dark:text-emerald-400">
+                    Tren SPT 8A
+                  </span>
+                </td>
+                <td className="py-2.5 px-3 text-right font-mono text-emerald-800 dark:text-emerald-300 bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual ? fmtSigned(baseActual.otherIncome) : fmtSigned(passiveFinancialIncomeNominal)}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td
+                    key={y.yearIndex}
+                    className={`py-2.5 px-3 text-right font-mono font-bold ${
+                      y.otherIncome < 0
+                        ? 'text-rose-700 dark:text-rose-300'
+                        : 'text-emerald-700 dark:text-emerald-300'
+                    }`}
+                  >
+                    <div>{fmtSigned(y.otherIncome)}</div>
+                    <div className="text-[10px] font-normal text-slate-500">
+                      {y.otherIncomeGrowthPct >= 0 ? '+' : ''}
+                      {y.otherIncomeGrowthPct.toFixed(2)}%/thn
+                    </div>
+                  </td>
+                ))}
+                <td className="py-2.5 px-4 text-right font-mono font-extrabold text-emerald-800 dark:text-emerald-200 bg-indigo-50/50 dark:bg-indigo-950/40">
+                  {fmtSigned(currentScenarioData.total5YearOtherIncome)}
+                </td>
+              </tr>
+
+              {/* Sub-row: (-) Beban Bunga Pinjaman */}
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 text-slate-600 dark:text-slate-400">
+                <td className="py-1.5 px-4 pl-9 text-xs">↳ (-) Beban Bunga Pinjaman</td>
+                <td className="py-1.5 px-3 text-right font-mono text-[11px] bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual ? fmtExpense(baseActual.interestExpense) : fmtExpense(0)}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td key={y.yearIndex} className="py-1.5 px-3 text-right font-mono text-[11px]">
+                    {fmtExpense(y.interestExpense)}
+                  </td>
+                ))}
+                <td className="py-1.5 px-4 text-right font-mono text-[11px] text-slate-600 dark:text-slate-400 bg-indigo-50/50 dark:bg-indigo-950/40">
+                  {fmtExpense(currentScenarioData.total5YearInterestExpense)}
+                </td>
+              </tr>
+
+              {/* 6. LABA SEBELUM PAJAK (EBT) */}
+              <tr className="bg-slate-100/80 dark:bg-slate-800/60 font-bold border-t border-b border-slate-200 dark:border-slate-700">
+                <td className="py-2.5 px-4 text-slate-900 dark:text-slate-100 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-slate-300 dark:bg-slate-700 text-slate-900 dark:text-slate-100 flex items-center justify-center text-[10px]">
+                      6
+                    </span>
+                    <span>LABA SEBELUM PAJAK (EBT)</span>
+                  </div>
+                  <span className="text-[10px] font-mono text-slate-500">
+                    EBIT + Lain-lain - Bunga
+                  </span>
+                </td>
+                <td className="py-2.5 px-3 text-right font-mono text-slate-800 dark:text-slate-200 bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual ? fmtSigned(baseActual.earningsBeforeTaxEBT) : '-'}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td
+                    key={y.yearIndex}
+                    className={`py-2.5 px-3 text-right font-mono font-bold ${
+                      y.earningsBeforeTaxEBT < 0
+                        ? 'text-rose-700 dark:text-rose-300'
+                        : 'text-slate-900 dark:text-slate-100'
+                    }`}
+                  >
+                    <div>{fmtSigned(y.earningsBeforeTaxEBT)}</div>
+                    <div className="text-[10px] text-slate-500 font-normal">
+                      {y.ebtMargin.toFixed(2)}%
+                    </div>
+                  </td>
+                ))}
+                <td className="py-2.5 px-4 text-right font-mono font-extrabold text-slate-900 dark:text-slate-100 bg-indigo-50/50 dark:bg-indigo-950/40">
+                  {fmtSigned(currentScenarioData.total5YearEBT)}
+                </td>
+              </tr>
+
+              {/* Sub-rows: Rekonsiliasi Fiskal & PhKP */}
+              <tr className="bg-amber-50/30 dark:bg-amber-950/20 text-slate-600 dark:text-slate-400">
+                <td className="py-2 px-4 pl-9 text-xs flex items-center gap-1.5 text-amber-800 dark:text-amber-300">
+                  <Sparkles className="w-3 h-3 text-amber-600" />
+                  <span>↳ (+) Koreksi Fiskal Positif ({fiscalCorrectionPercent}% OPEX)</span>
+                </td>
+                <td className="py-2 px-3 text-right font-mono text-[11px] bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual ? `+${fmtSigned(baseActual.fiscalCorrection)}` : '-'}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td
+                    key={y.yearIndex}
+                    className="py-2 px-3 text-right font-mono text-[11px] text-amber-700 dark:text-amber-300"
+                  >
+                    +{fmtSigned(y.fiscalCorrection)}
+                  </td>
+                ))}
+                <td className="py-2 px-4 text-right font-mono text-[11px] text-amber-700 dark:text-amber-300 bg-indigo-50/50 dark:bg-indigo-950/40">
+                  +{fmtSigned(currentScenarioData.total5YearFiscalCorrection)}
+                </td>
+              </tr>
+              <tr className="bg-amber-50/30 dark:bg-amber-950/20 text-slate-700 dark:text-slate-300 font-medium">
+                <td className="py-2 px-4 pl-9 text-xs">
+                  ↳ (=) Penghasilan Kena Pajak (PhKP)
+                </td>
+                <td className="py-2 px-3 text-right font-mono text-[11px] bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual ? fmtSigned(baseActual.taxableIncomePhKP) : '-'}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td key={y.yearIndex} className="py-2 px-3 text-right font-mono text-[11px]">
+                    {fmtSigned(y.taxableIncomePhKP)}
+                  </td>
+                ))}
+                <td className="py-2 px-4 text-right font-mono text-[11px] font-semibold text-slate-700 dark:text-slate-300 bg-indigo-50/50 dark:bg-indigo-950/40">
+                  {fmtSigned(currentScenarioData.total5YearPhKP)}
+                </td>
+              </tr>
+
+              {/* 7. BEBAN PAJAK PENGHASILAN (PPH BADAN 22%) */}
+              <tr className="bg-rose-50/40 dark:bg-rose-950/30 font-bold text-rose-700 dark:text-rose-300">
+                <td className="py-2.5 px-4 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-rose-200 dark:bg-rose-900 text-rose-800 dark:text-rose-200 flex items-center justify-center text-[10px]">
+                    7
+                  </span>
+                  <span>BEBAN PAJAK PENGHASILAN (PPH BADAN {corporateTaxRate}%)</span>
+                </td>
+                <td className="py-2.5 px-3 text-right font-mono bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual ? fmtExpense(baseActual.corporateTaxExpense) : '-'}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td key={y.yearIndex} className="py-2.5 px-3 text-right font-mono">
+                    {fmtExpense(y.corporateTaxExpense)}
+                  </td>
+                ))}
+                <td className="py-2.5 px-4 text-right font-mono font-extrabold bg-indigo-50/50 dark:bg-indigo-950/40">
+                  {fmtExpense(currentScenarioData.total5YearTax)}
+                </td>
+              </tr>
+
+              {/* 8. LABA BERSIH (NET INCOME / EAT) */}
+              <tr className="bg-emerald-100/60 dark:bg-emerald-950/50 font-extrabold border-t-2 border-b-2 border-emerald-600">
+                <td className="py-3.5 px-4 text-emerald-950 dark:text-emerald-100 flex items-center justify-between">
+                  <div className="flex items-center gap-2">
+                    <span className="w-5 h-5 rounded-full bg-emerald-600 text-white flex items-center justify-center text-[10px]">
+                      8
+                    </span>
+                    <span>LABA BERSIH (NET INCOME / EAT)</span>
+                  </div>
+                  <span className="text-[10px] font-mono text-emerald-800 dark:text-emerald-300">
+                    EBT - Pajak
+                  </span>
+                </td>
+                <td className="py-3.5 px-3 text-right font-mono text-emerald-900 dark:text-emerald-200 bg-slate-50/50 dark:bg-slate-800/30">
+                  {baseActual
+                    ? fmtSigned(baseActual.netIncome)
+                    : fmtSigned(Math.round((baseRevenue * historicalBaseline.avgNetMargin) / 100))}
+                </td>
+                {currentScenarioData.years.map((y) => (
+                  <td
+                    key={y.yearIndex}
+                    className="py-3.5 px-3 text-right font-mono text-emerald-950 dark:text-emerald-100"
+                  >
+                    <div className="text-sm font-black">{fmtSigned(y.netIncome)}</div>
+                    <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                      {y.netProfitMargin.toFixed(2)}%
+                    </div>
+                  </td>
+                ))}
+                <td className="py-3.5 px-4 text-right font-mono text-emerald-950 dark:text-emerald-100 bg-emerald-200/50 dark:bg-emerald-900/50">
+                  <div className="text-sm font-black">
+                    {fmtSigned(currentScenarioData.total5YearNetIncome)}
+                  </div>
+                  <div className="text-[11px] font-bold text-emerald-800 dark:text-emerald-200">
+                    Avg: {currentScenarioData.avgNetMargin.toFixed(2)}%
+                  </div>
+                </td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Section 3: Catatan Kepatuhan & Defensibilitas Pajak (Tax Audit Trail) */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div
+          onClick={() => setIsAuditTrailExpanded(!isAuditTrailExpanded)}
+          className="p-5 flex items-center justify-between cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors border-b border-slate-100 dark:border-slate-800"
+        >
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+              <Scale className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                2. Catatan Kepatuhan & Defensibilitas Pajak (Tax Audit Trail)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Justifikasi teknis keselarasan SPT Form 8A, Pendapatan Lain-lain, EBT, PPh Badan (22%), serta kepatuhan PMK 172/2023
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                handleCopyAuditNarrative();
+              }}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 flex items-center gap-1.5 hover:bg-indigo-100 transition-colors"
+            >
+              {copiedType === 'narrative' ? (
+                <Check className="w-3.5 h-3.5 text-emerald-600" />
+              ) : (
+                <Copy className="w-3.5 h-3.5" />
+              )}
+              <span>{copiedType === 'narrative' ? 'Tersalin' : 'Salin Kertas Kerja'}</span>
+            </button>
+            {isAuditTrailExpanded ? (
+              <ChevronUp className="w-4 h-4 text-slate-400" />
+            ) : (
+              <ChevronDown className="w-4 h-4 text-slate-400" />
+            )}
+          </div>
+        </div>
+
+        {isAuditTrailExpanded && (
+          <div className="p-6 space-y-6 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+            {/* Dasar Hukum Grid */}
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs space-y-2">
+              <span className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                <BookOpen className="w-4 h-4 text-indigo-600" />
+                <span>Dasar Hukum & Standar Regulasi:</span>
+              </span>
+              <ul className="list-disc list-inside space-y-1 text-slate-600 dark:text-slate-400">
+                {proformaResult.taxAuditTrail.dasarHukum.map((item, idx) => (
+                  <li key={idx}>{item}</li>
+                ))}
+              </ul>
+            </div>
+
+            {/* Justifikasi Sections */}
+            <div className="space-y-5">
+              {/* Point 1: HPP & GPM */}
+              <div className="space-y-1.5">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-xs font-mono font-bold">
+                    A
+                  </span>
+                  <span>Justifikasi Kewajaran HPP & Marjin Laba Kotor (Gross Profit Margin)</span>
+                </h4>
+                <div className="text-xs text-slate-600 dark:text-slate-300 pl-7 whitespace-pre-line leading-relaxed">
+                  {proformaResult.taxAuditTrail.justifikasiHPPdanGrossMargin}
+                </div>
+              </div>
+
+              {/* Point 2: OPEX & EBIT */}
+              <div className="space-y-1.5">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-xs font-mono font-bold">
+                    B
+                  </span>
+                  <span>Dekomposisi Beban Operasional (OPEX) & Laba Usaha (EBIT)</span>
+                </h4>
+                <div className="text-xs text-slate-600 dark:text-slate-300 pl-7 whitespace-pre-line leading-relaxed">
+                  {proformaResult.taxAuditTrail.justifikasiOpexDanOperatingMargin}
+                </div>
+              </div>
+
+              {/* Point 3: Perlakuan Fiskal, Pendapatan Lain-lain, EBT & PPh Badan */}
+              <div className="space-y-1.5">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-xs font-mono font-bold">
+                    C
+                  </span>
+                  <span>Proyeksi Pendapatan Lain-lain, Laba Sebelum Pajak (EBT) & PPh Badan (22%)</span>
+                </h4>
+                <div className="text-xs text-slate-600 dark:text-slate-300 pl-7 whitespace-pre-line leading-relaxed">
+                  {proformaResult.taxAuditTrail.perlakuanFiskalDanPajakBadan}
+                </div>
+              </div>
+
+              {/* Point 4: Uji TNMM & PLI */}
+              <div className="space-y-1.5">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 flex items-center justify-center text-xs font-mono font-bold">
+                    D
+                  </span>
+                  <span>Konsistensi Kapasitas Penghasilan & Indikator Laba (PLI)</span>
+                </h4>
+                <div className="text-xs text-slate-600 dark:text-slate-300 pl-7 whitespace-pre-line leading-relaxed">
+                  {proformaResult.taxAuditTrail.pengujianTNMMDanPLI}
+                </div>
+              </div>
+
+              {/* Point 5: Kesimpulan Defensibilitas */}
+              <div className="p-4 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs space-y-1.5">
+                <div className="flex items-center gap-2 font-bold text-emerald-900 dark:text-emerald-200">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <span>Kesimpulan Kepatuhan Transfer Pricing & Defensibilitas Pajak Material:</span>
+                </div>
+                <p className="text-emerald-800 dark:text-emerald-300 leading-relaxed">
+                  {proformaResult.taxAuditTrail.kesimpulanKepatuhanTransferPricing}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

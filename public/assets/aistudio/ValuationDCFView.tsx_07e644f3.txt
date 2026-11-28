@@ -1,0 +1,2775 @@
+import React, { useState, useMemo } from 'react';
+import { ProFormaIncomeStatementResult } from '../types/proformaIncome';
+import { ProformaBalanceSheetResult } from '../types/proformaBalanceSheet';
+import {
+  DiscountRateConfig,
+  TerminalValueConfig,
+  CapitalDetailsConfig,
+  ValuationMethod,
+} from '../types/valuation';
+import {
+  getDefaultDiscountRateConfig,
+  getDefaultTerminalValueConfig,
+  getDefaultCapitalConfig,
+  calculateFullValuationModel,
+  generateValuationMarkdownTable,
+  generateValuationTSV,
+} from '../utils/valuationCalculations';
+import { formatCurrency } from '../utils/financialCalculations';
+import {
+  Calculator,
+  ShieldCheck,
+  TrendingUp,
+  Percent,
+  Layers,
+  Scale,
+  Copy,
+  Check,
+  RefreshCw,
+  FileSpreadsheet,
+  Zap,
+  Sliders,
+  DollarSign,
+  ChevronDown,
+  ChevronUp,
+  CheckCircle2,
+  Calendar,
+  Sparkles,
+  BarChart3,
+  HelpCircle,
+  Info,
+  X,
+  AlertTriangle,
+  Crown,
+  ArrowDownRight,
+  Workflow,
+  Table,
+} from 'lucide-react';
+import {
+  calculateWaterfallValuation,
+  generateWaterfallMarkdownTable,
+} from '../utils/waterfallCalculations';
+import { exportHtmlTableToExcel, sanitizeFilename } from '../utils/exportToExcel';
+import { TaxpayerProfile } from '../types/taxpayer';
+import { ComputedNeracaYear } from '../types/financial';
+
+interface ValuationDCFViewProps {
+  proformaIncomeResult: ProFormaIncomeStatementResult;
+  proformaBalanceSheetResult: ProformaBalanceSheetResult;
+  yearsData?: ComputedNeracaYear[];
+  companyName?: string;
+  taxpayer?: TaxpayerProfile;
+  displayUnit?: 'full' | 'thousands' | 'millions' | 'billions';
+  dlomPct?: number;
+  dlocPct?: number;
+  dlomScore?: number;
+  dlocScore?: number;
+  sharesTransferred?: number;
+  totalSharesOutstanding?: number;
+  nominalParValuePerShare?: number;
+  ownershipPct?: number;
+  isMinority?: boolean;
+  initialApplyDloc?: boolean;
+  onApplyDlocChange?: (applied: boolean) => void;
+  isLocked?: boolean;
+  customRiskFreeRate?: number;
+  customBetaEquity?: number;
+  customPreTaxCostOfDebt?: number;
+  customMarketRiskPremium?: number;
+  historicalEquityBookValuePerShare?: number;
+  forceAssetApproachTrigger?: number;
+  onWaterfallResultChange?: (result: any) => void;
+}
+
+export const ValuationDCFView: React.FC<ValuationDCFViewProps> = ({
+  proformaIncomeResult,
+  proformaBalanceSheetResult,
+  yearsData,
+  companyName = 'Wajib Pajak',
+  taxpayer,
+  displayUnit = 'full',
+  dlomPct = 48.0,
+  dlocPct = 70.0,
+  dlomScore = 9,
+  dlocScore = 5,
+  sharesTransferred = 0,
+  totalSharesOutstanding = 0,
+  nominalParValuePerShare = 1000,
+  ownershipPct = 0,
+  isMinority = true,
+  initialApplyDloc,
+  onApplyDlocChange,
+  isLocked = false,
+  customRiskFreeRate,
+  customBetaEquity,
+  customPreTaxCostOfDebt,
+  customMarketRiskPremium,
+  historicalEquityBookValuePerShare,
+  forceAssetApproachTrigger,
+  onWaterfallResultChange,
+}) => {
+  const isPassiveZeroSales = proformaIncomeResult.baseRevenue <= 0;
+  const [useAssetApproachNAV, setUseAssetApproachNAV] = useState<boolean>(isPassiveZeroSales);
+  const [navAssetAdjustment, setNavAssetAdjustment] = useState<number>(0);
+  const [navLiabilityAdjustment, setNavLiabilityAdjustment] = useState<number>(0);
+
+  React.useEffect(() => {
+    setUseAssetApproachNAV(isPassiveZeroSales);
+  }, [isPassiveZeroSales]);
+
+  React.useEffect(() => {
+    if (forceAssetApproachTrigger && forceAssetApproachTrigger > 0) {
+      setUseAssetApproachNAV(true);
+    }
+  }, [forceAssetApproachTrigger]);
+  // 1. Default Configurations
+  const defaultDiscountConfig = useMemo(() => {
+    return getDefaultDiscountRateConfig(proformaIncomeResult.driversConfig.corporateTaxRate);
+  }, [proformaIncomeResult]);
+
+  const defaultTerminalConfig = useMemo(() => {
+    return getDefaultTerminalValueConfig();
+  }, []);
+
+  const defaultCapitalConfig = useMemo(() => {
+    const paidIn = proformaBalanceSheetResult.baseCase.baseYearData.modalSaham || 0;
+    const par = nominalParValuePerShare && nominalParValuePerShare > 0 ? nominalParValuePerShare : 1000;
+    return getDefaultCapitalConfig(paidIn, par, totalSharesOutstanding);
+  }, [proformaBalanceSheetResult, nominalParValuePerShare, totalSharesOutstanding]);
+
+  // State: Parameter Tingkat Diskonto (Discount Rate - WACC / CAPM)
+  const [riskFreeRateRf, setRiskFreeRateRf] = useState<number>(
+    customRiskFreeRate !== undefined ? customRiskFreeRate : defaultDiscountConfig.riskFreeRateRf
+  );
+  const [betaEquity, setBetaEquity] = useState<number>(
+    customBetaEquity !== undefined ? customBetaEquity : defaultDiscountConfig.betaEquity
+  );
+  const [marketRiskPremiumMRP, setMarketRiskPremiumMRP] = useState<number>(
+    customMarketRiskPremium !== undefined ? customMarketRiskPremium : defaultDiscountConfig.marketRiskPremiumMRP
+  );
+  const [sizeRiskPremiumSCRP, setSizeRiskPremiumSCRP] = useState<number>(defaultDiscountConfig.sizeCompanyRiskPremiumSCRP);
+  const [preTaxCostOfDebt, setPreTaxCostOfDebt] = useState<number>(
+    customPreTaxCostOfDebt !== undefined ? customPreTaxCostOfDebt : defaultDiscountConfig.preTaxCostOfDebt
+  );
+  const [effectiveTaxRate, setEffectiveTaxRate] = useState<number>(defaultDiscountConfig.effectiveTaxRate);
+  const [targetDebtWeightPct, setTargetDebtWeightPct] = useState<number>(defaultDiscountConfig.targetDebtWeightPct);
+
+  // Synchronize when custom macro parameters change
+  React.useEffect(() => {
+    if (customRiskFreeRate !== undefined) {
+      setRiskFreeRateRf(customRiskFreeRate);
+    }
+  }, [customRiskFreeRate]);
+
+  React.useEffect(() => {
+    if (customBetaEquity !== undefined) {
+      setBetaEquity(customBetaEquity);
+    }
+  }, [customBetaEquity]);
+
+  React.useEffect(() => {
+    if (customPreTaxCostOfDebt !== undefined) {
+      setPreTaxCostOfDebt(customPreTaxCostOfDebt);
+    }
+  }, [customPreTaxCostOfDebt]);
+
+  React.useEffect(() => {
+    if (customMarketRiskPremium !== undefined) {
+      setMarketRiskPremiumMRP(customMarketRiskPremium);
+    }
+  }, [customMarketRiskPremium]);
+
+  // State: Parameter Nilai Terminal (Terminal Value)
+  const [terminalMethod, setTerminalMethod] = useState<'gordon' | 'exit_multiple'>(defaultTerminalConfig.method);
+  const [longTermGrowthRateG, setLongTermGrowthRateG] = useState<number>(defaultTerminalConfig.longTermGrowthRateG);
+  const [exitMultipleEVtoEBITDA, setExitMultipleEVtoEBITDA] = useState<number>(defaultTerminalConfig.exitMultipleEVtoEBITDA);
+
+  // State: Permodalan Saham
+  const [totalShares, setTotalShares] = useState<number>(
+    totalSharesOutstanding && totalSharesOutstanding > 0 ? totalSharesOutstanding : defaultCapitalConfig.totalSharesOutstanding
+  );
+  const [parValue, setParValue] = useState<number>(
+    nominalParValuePerShare && nominalParValuePerShare > 0 ? nominalParValuePerShare : defaultCapitalConfig.parValuePerShare
+  );
+  const [nonOperatingAssets, setNonOperatingAssets] = useState<number>(defaultCapitalConfig.nonOperatingAssets);
+
+  // Synchronize dynamic permodalan saham when taxpayer props update
+  React.useEffect(() => {
+    if (totalSharesOutstanding !== undefined && totalSharesOutstanding > 0) {
+      setTotalShares(totalSharesOutstanding);
+    }
+  }, [totalSharesOutstanding]);
+
+  React.useEffect(() => {
+    if (nominalParValuePerShare !== undefined && nominalParValuePerShare > 0) {
+      setParValue(nominalParValuePerShare);
+    }
+  }, [nominalParValuePerShare]);
+
+  // State: Tampilan
+  const [activeScenario, setActiveScenario] = useState<'Base Case' | 'Optimistis' | 'Pesimistis'>('Base Case');
+  const [activeMethod, setActiveMethod] = useState<ValuationMethod>('FCFF');
+  const [isDriversExpanded, setIsDriversExpanded] = useState<boolean>(true);
+  const [isAuditTrailExpanded, setIsAuditTrailExpanded] = useState<boolean>(true);
+  const [copiedType, setCopiedType] = useState<string | null>(null);
+
+  // State: Waterfall Method (DCF + DLOC + DLOM)
+  const [activeDlomPct, setActiveDlomPct] = useState<number>(dlomPct);
+  const [activeDlocPct, setActiveDlocPct] = useState<number>(dlocPct);
+  const [activeDlomScore, setActiveDlomScore] = useState<number>(dlomScore);
+  const [activeDlocScore, setActiveDlocScore] = useState<number>(dlocScore);
+  const [activeSharesTransferred, setActiveSharesTransferred] = useState<number>(sharesTransferred);
+  const [activeOwnershipPct, setActiveOwnershipPct] = useState<number>(ownershipPct);
+  const [applyDloc, setApplyDloc] = useState<boolean>(() => {
+    if (initialApplyDloc !== undefined) return initialApplyDloc;
+    return isMinority;
+  });
+  const [isSyncWithQuestionnaire, setIsSyncWithQuestionnaire] = useState<boolean>(true);
+  const [isWaterfallExpanded, setIsWaterfallExpanded] = useState<boolean>(true);
+  const [copiedWaterfallType, setCopiedWaterfallType] = useState<string | null>(null);
+
+  // State: Popover Audit Trail Nilai Terminal (Nominal & PV of TV)
+  const [terminalPopoverType, setTerminalPopoverType] = useState<'nominal' | 'pv' | null>(null);
+  const [isTerminalPopoverPinned, setIsTerminalPopoverPinned] = useState<boolean>(false);
+  const terminalPopoverTimeoutRef = React.useRef<NodeJS.Timeout | null>(null);
+  const terminalPopoverRef = React.useRef<HTMLDivElement | null>(null);
+
+  // Close popover when clicking outside
+  React.useEffect(() => {
+    const handleClickOutside = (event: MouseEvent) => {
+      if (
+        terminalPopoverRef.current &&
+        !terminalPopoverRef.current.contains(event.target as Node)
+      ) {
+        setTerminalPopoverType(null);
+        setIsTerminalPopoverPinned(false);
+      }
+    };
+    if (terminalPopoverType !== null) {
+      document.addEventListener('mousedown', handleClickOutside);
+    }
+    return () => {
+      document.removeEventListener('mousedown', handleClickOutside);
+    };
+  }, [terminalPopoverType]);
+
+  const handleToggleTerminalPopover = (type: 'nominal' | 'pv') => {
+    if (terminalPopoverType === type && isTerminalPopoverPinned) {
+      setTerminalPopoverType(null);
+      setIsTerminalPopoverPinned(false);
+    } else {
+      setTerminalPopoverType(type);
+      setIsTerminalPopoverPinned(true);
+    }
+  };
+
+  const handleMouseEnterTerminalPopover = (type: 'nominal' | 'pv') => {
+    if (isTerminalPopoverPinned) return;
+    if (terminalPopoverTimeoutRef.current) {
+      clearTimeout(terminalPopoverTimeoutRef.current);
+      terminalPopoverTimeoutRef.current = null;
+    }
+    setTerminalPopoverType(type);
+  };
+
+  const handleMouseLeaveTerminalPopover = () => {
+    if (isTerminalPopoverPinned) return;
+    terminalPopoverTimeoutRef.current = setTimeout(() => {
+      setTerminalPopoverType(null);
+    }, 250);
+  };
+
+  const handleCloseTerminalPopover = () => {
+    if (terminalPopoverTimeoutRef.current) {
+      clearTimeout(terminalPopoverTimeoutRef.current);
+      terminalPopoverTimeoutRef.current = null;
+    }
+    setTerminalPopoverType(null);
+    setIsTerminalPopoverPinned(false);
+  };
+
+  // Sinkronisasi jika initialApplyDloc berubah dari prop (misal saat ganti Wajib Pajak)
+  React.useEffect(() => {
+    if (initialApplyDloc !== undefined) {
+      setApplyDloc(initialApplyDloc);
+    }
+  }, [initialApplyDloc]);
+
+  // Sinkronisasi otomatis dengan hasil modul kuesioner dan profil Wajib Pajak
+  React.useEffect(() => {
+    if (isSyncWithQuestionnaire) {
+      setActiveDlomPct(dlomPct);
+      setActiveDlocPct(dlocPct);
+      setActiveDlomScore(dlomScore);
+      setActiveDlocScore(dlocScore);
+      setActiveSharesTransferred(sharesTransferred);
+      setActiveOwnershipPct(ownershipPct);
+      // Jangan timpa pilihan user jika initialApplyDloc sudah disetel secara eksplisit
+      if (initialApplyDloc === undefined) {
+        setApplyDloc(isMinority);
+      }
+    }
+  }, [dlomPct, dlocPct, dlomScore, dlocScore, sharesTransferred, ownershipPct, isMinority, isSyncWithQuestionnaire, initialApplyDloc]);
+
+  const handleToggleApplyDloc = (checked: boolean) => {
+    if (isLocked) return;
+    setApplyDloc(checked);
+    if (onApplyDlocChange) {
+      onApplyDlocChange(checked);
+    }
+  };
+
+  // Reset to Baseline
+  const handleResetToBaseline = () => {
+    if (isLocked) return;
+    setRiskFreeRateRf(defaultDiscountConfig.riskFreeRateRf);
+    setBetaEquity(defaultDiscountConfig.betaEquity);
+    setMarketRiskPremiumMRP(defaultDiscountConfig.marketRiskPremiumMRP);
+    setSizeRiskPremiumSCRP(defaultDiscountConfig.sizeCompanyRiskPremiumSCRP);
+    setPreTaxCostOfDebt(defaultDiscountConfig.preTaxCostOfDebt);
+    setEffectiveTaxRate(defaultDiscountConfig.effectiveTaxRate);
+    setTargetDebtWeightPct(defaultDiscountConfig.targetDebtWeightPct);
+    setTerminalMethod(defaultTerminalConfig.method);
+    setLongTermGrowthRateG(defaultTerminalConfig.longTermGrowthRateG);
+    setExitMultipleEVtoEBITDA(defaultTerminalConfig.exitMultipleEVtoEBITDA);
+    setTotalShares(defaultCapitalConfig.totalSharesOutstanding);
+    setParValue(defaultCapitalConfig.parValuePerShare);
+    setNonOperatingAssets(defaultCapitalConfig.nonOperatingAssets);
+  };
+
+  // Compile active configs
+  const currentDiscountConfig: DiscountRateConfig = useMemo(() => {
+    const debtWeight = Math.min(60, Math.max(0, targetDebtWeightPct));
+    return {
+      riskFreeRateRf,
+      betaEquity,
+      marketRiskPremiumMRP,
+      sizeCompanyRiskPremiumSCRP: sizeRiskPremiumSCRP,
+      preTaxCostOfDebt,
+      effectiveTaxRate,
+      targetDebtWeightPct: debtWeight,
+      targetEquityWeightPct: 100 - debtWeight,
+      useHistoricalCapitalStructure: false,
+    };
+  }, [
+    riskFreeRateRf,
+    betaEquity,
+    marketRiskPremiumMRP,
+    sizeRiskPremiumSCRP,
+    preTaxCostOfDebt,
+    effectiveTaxRate,
+    targetDebtWeightPct,
+  ]);
+
+  const currentTerminalConfig: TerminalValueConfig = useMemo(
+    () => ({
+      method: terminalMethod,
+      longTermGrowthRateG,
+      exitMultipleEVtoEBITDA,
+    }),
+    [terminalMethod, longTermGrowthRateG, exitMultipleEVtoEBITDA]
+  );
+
+  const currentCapitalConfig: CapitalDetailsConfig = useMemo(
+    () => ({
+      totalSharesOutstanding: totalShares,
+      parValuePerShare: parValue,
+      nonOperatingAssets,
+    }),
+    [totalShares, parValue, nonOperatingAssets]
+  );
+
+  // Ambil skenario proforma terpilih
+  const selectedIncomeScenario = useMemo(() => {
+    if (activeScenario === 'Optimistis') return proformaIncomeResult.optimistic;
+    if (activeScenario === 'Pesimistis') return proformaIncomeResult.pessimistic;
+    return proformaIncomeResult.baseCase;
+  }, [activeScenario, proformaIncomeResult]);
+
+  const selectedBalanceScenario = useMemo(() => {
+    if (activeScenario === 'Optimistis') return proformaBalanceSheetResult.optimistic;
+    if (activeScenario === 'Pesimistis') return proformaBalanceSheetResult.pessimistic;
+    return proformaBalanceSheetResult.baseCase;
+  }, [activeScenario, proformaBalanceSheetResult]);
+
+  // Kalkulasi Model Valuasi Lengkap
+  const valuationModel = useMemo(() => {
+    return calculateFullValuationModel(
+      selectedIncomeScenario,
+      selectedBalanceScenario,
+      currentDiscountConfig,
+      currentTerminalConfig,
+      currentCapitalConfig,
+      companyName
+    );
+  }, [
+    selectedIncomeScenario,
+    selectedBalanceScenario,
+    currentDiscountConfig,
+    currentTerminalConfig,
+    currentCapitalConfig,
+    companyName,
+  ]);
+
+  // Valuasi aktif berdasarkan metode (FCFF / FCFE)
+  const activeValuation = activeMethod === 'FCFF' ? valuationModel.fcffValuation : valuationModel.fcfeValuation;
+  const activeSensitivity = activeMethod === 'FCFF' ? valuationModel.sensitivityMatrixFCFF : valuationModel.sensitivityMatrixFCFE;
+
+  // Format Helper
+  const fmt = (val: number) => formatCurrency(val, displayUnit);
+
+  // Perhitungan rincian langkah audit trail Nilai Terminal untuk Popover / Tooltip
+  const terminalAuditDetails = useMemo(() => {
+    const cashFlowLabel = activeMethod === 'FCFF' ? 'FCFF' : 'FCFE';
+    const discountRateName = activeMethod === 'FCFF' ? 'WACC' : 'Cost of Equity (Ke)';
+    const discountRatePct = activeValuation.discountRateApplied;
+    const growthRateG = longTermGrowthRateG;
+    const lastYearCF = valuationModel.cashFlowYears[valuationModel.cashFlowYears.length - 1];
+    const lastYearInc = selectedIncomeScenario.years[selectedIncomeScenario.years.length - 1];
+    const fcffT5 = activeMethod === 'FCFF'
+      ? (lastYearCF ? lastYearCF.fcff : activeValuation.terminalYearFCF)
+      : (lastYearCF ? lastYearCF.fcfe : activeValuation.terminalYearFCF);
+    const ebitdaT5 = lastYearInc ? lastYearInc.ebitda : 0;
+
+    const gRate = growthRateG / 100;
+    const rRate = discountRatePct / 100;
+    const spreadRate = Math.max(0.005, rRate - gRate);
+    const spreadPct = discountRatePct - growthRateG;
+    const fcffNextYear = Math.round(fcffT5 * (1 + gRate));
+    const terminalValueNominal = activeValuation.terminalValueNominal;
+    const discountFactorTerminal = activeValuation.discountFactorTerminal;
+    const pvTerminalValue = activeValuation.pvTerminalValue;
+    const terminalValuePctOfTotal = activeValuation.terminalValuePctOfTotal;
+
+    return {
+      cashFlowLabel,
+      discountRateName,
+      discountRatePct,
+      growthRateG,
+      fcffT5,
+      ebitdaT5,
+      gRate,
+      rRate,
+      spreadRate,
+      spreadPct,
+      fcffNextYear,
+      terminalValueNominal,
+      discountFactorTerminal,
+      pvTerminalValue,
+      terminalValuePctOfTotal,
+    };
+  }, [
+    activeMethod,
+    activeValuation,
+    longTermGrowthRateG,
+    valuationModel.cashFlowYears,
+    selectedIncomeScenario.years,
+  ]);
+
+  // Perhitungan Nilai Wajar Ekuitas 100% dengan Pendekatan Aset (Metode Net Tangible Asset Value / NTAV) dari Neraca Historis Terakhir (T0)
+  const navValuationDetails = useMemo(() => {
+    const baseData = proformaBalanceSheetResult.baseCase.baseYearData;
+    const t0Year = baseData?.yearNumber || proformaIncomeResult.baseYear;
+    const sortedHist = yearsData && yearsData.length > 0 ? [...yearsData].sort((a, b) => a.year - b.year) : [];
+    const latestHist = sortedHist.find((y) => y.year === t0Year) || sortedHist[sortedHist.length - 1];
+
+    const totalAssetsT0 = baseData?.totalAktiva ?? latestHist?.totalAktiva ?? 0;
+    const currentAssetsT0 = baseData?.totalAktivaLancar ?? latestHist?.totalAktivaLancar ?? 0;
+    const fixedAssetsNetT0 = baseData?.asetTetapBersih ?? latestHist?.totalAktivaTetapBersih ?? 0;
+    const intangibleAssetsT0 = Math.max(0, latestHist?.hartaTidakBerwujud || 0);
+    const otherAssetsT0 = Math.max(
+      0,
+      totalAssetsT0 - currentAssetsT0 - fixedAssetsNetT0 - intangibleAssetsT0
+    );
+    const tangibleAssetsT0 = Math.max(0, totalAssetsT0 - intangibleAssetsT0);
+
+    const shortTermLiabT0 = baseData?.totalKewajibanLancar ?? latestHist?.totalHutangLancar ?? 0;
+    const longTermLiabT0 = baseData?.totalKewajibanTidakLancar ?? latestHist?.totalKewajibanTidakLancar ?? 0;
+    const totalLiabilitiesT0 = baseData?.totalKewajiban ?? latestHist?.totalKewajiban ?? (shortTermLiabT0 + longTermLiabT0);
+    const bookEquityT0 = totalAssetsT0 - totalLiabilitiesT0;
+
+    const adjustedTotalAssets = tangibleAssetsT0 + navAssetAdjustment;
+    const adjustedTotalLiabilities = totalLiabilitiesT0 + navLiabilityAdjustment;
+    const navFairEquity100Pct = Math.max(0, adjustedTotalAssets - adjustedTotalLiabilities);
+    const navValuePerShare = totalShares > 0 ? Math.round(navFairEquity100Pct / totalShares) : 0;
+
+    return {
+      t0Year,
+      totalAssetsT0,
+      currentAssetsT0,
+      fixedAssetsNetT0,
+      intangibleAssetsT0,
+      otherAssetsT0,
+      tangibleAssetsT0,
+      shortTermLiabT0,
+      longTermLiabT0,
+      totalLiabilitiesT0,
+      bookEquityT0,
+      navAssetAdjustment,
+      navLiabilityAdjustment,
+      adjustedTotalAssets,
+      adjustedTotalLiabilities,
+      navFairEquity100Pct,
+      navValuePerShare,
+    };
+  }, [
+    proformaBalanceSheetResult,
+    proformaIncomeResult.baseYear,
+    yearsData,
+    navAssetAdjustment,
+    navLiabilityAdjustment,
+    totalShares,
+  ]);
+
+  const effectiveActiveValuation = useMemo(() => {
+    if (!useAssetApproachNAV) return activeValuation;
+    return {
+      ...activeValuation,
+      discountRateLabel: 'Pendekatan Aset (Metode Net Tangible Asset Value / NTAV)',
+      enterpriseValue: navValuationDetails.adjustedTotalAssets,
+      indicativeEquityValue: navValuationDetails.navFairEquity100Pct,
+      valuePerShare: navValuationDetails.navValuePerShare,
+    };
+  }, [useAssetApproachNAV, activeValuation, navValuationDetails]);
+
+  // Kalkulasi Waterfall Valuation Model (DCF / NAV 100% -> DLOC -> DLOM -> Lembar Saham Dialihkan)
+  const waterfallResult = useMemo(() => {
+    return calculateWaterfallValuation({
+      indicativeEquityValue100Pct: effectiveActiveValuation.indicativeEquityValue,
+      dlocPct: activeDlocPct,
+      dlomPct: activeDlomPct,
+      dlocScore: activeDlocScore,
+      dlomScore: activeDlomScore,
+      totalShares: totalShares,
+      sharesTransferred: activeSharesTransferred,
+      ownershipPct: activeOwnershipPct,
+      isMinority: activeOwnershipPct < 50,
+      applyDloc: applyDloc,
+      companyName: companyName,
+    });
+  }, [
+    effectiveActiveValuation.indicativeEquityValue,
+    activeDlocPct,
+    activeDlomPct,
+    activeDlocScore,
+    activeDlomScore,
+    totalShares,
+    activeSharesTransferred,
+    activeOwnershipPct,
+    applyDloc,
+    companyName,
+  ]);
+
+  // Nilai Buku Ekuitas (SPT) per lembar saham sebagai batas bawah (safety floor value)
+  const historicalEquityBookValue = useMemo(() => {
+    if (historicalEquityBookValuePerShare && historicalEquityBookValuePerShare > 0) {
+      return historicalEquityBookValuePerShare;
+    }
+    const baseEquity = proformaBalanceSheetResult.baseCase.baseYearData?.totalEkuitas || 0;
+    if (baseEquity > 0 && totalShares > 0) {
+      return Math.round(baseEquity / totalShares);
+    }
+    const paidIn = proformaBalanceSheetResult.baseCase.baseYearData?.modalSaham || 0;
+    if (paidIn > 0 && totalShares > 0) {
+      return Math.round(paidIn / totalShares);
+    }
+    return nominalParValuePerShare && nominalParValuePerShare > 0 ? nominalParValuePerShare : 1000;
+  }, [historicalEquityBookValuePerShare, proformaBalanceSheetResult, totalShares, nominalParValuePerShare]);
+
+  // Evaluasi Aturan Pengaman: Nilai Wajar Akhir per lembar saham tidak boleh 0 atau negatif.
+  // Apabila <= 0 (arus kas negatif atau rugi akumulasi), gunakan Nilai Buku Ekuitas (SPT) per lembar.
+  const rawFinalValuePerShare = waterfallResult.step4ValuePerSharePostDiscounts;
+  const isFloorSPTActive = rawFinalValuePerShare <= 0;
+  const effectiveFinalValuePerShare = isFloorSPTActive ? historicalEquityBookValue : rawFinalValuePerShare;
+  const effectiveTransferredSharesValue = isFloorSPTActive
+    ? effectiveFinalValuePerShare * activeSharesTransferred
+    : waterfallResult.step4TransferredSharesValue;
+  const effectiveFinalFairValueOfEquity = isFloorSPTActive
+    ? effectiveFinalValuePerShare * totalShares
+    : waterfallResult.step3FinalFairValueOfEquity;
+
+  const onWaterfallResultChangeRef = React.useRef(onWaterfallResultChange);
+  onWaterfallResultChangeRef.current = onWaterfallResultChange;
+
+  // Broadcast waterfall result whenever computed
+  React.useEffect(() => {
+    if (onWaterfallResultChangeRef.current) {
+      onWaterfallResultChangeRef.current({
+        ...waterfallResult,
+        step4ValuePerSharePostDiscounts: effectiveFinalValuePerShare,
+        step4TransferredSharesValue: effectiveTransferredSharesValue,
+        step3FinalFairValueOfEquity: effectiveFinalFairValueOfEquity,
+        isFloorSPTActive,
+        floorValuePerShare: historicalEquityBookValue,
+        valuationModel,
+        activeValuation: effectiveActiveValuation,
+        useAssetApproachNAV,
+        navValuationDetails,
+      });
+    }
+  }, [
+    waterfallResult,
+    effectiveFinalValuePerShare,
+    effectiveTransferredSharesValue,
+    effectiveFinalFairValueOfEquity,
+    isFloorSPTActive,
+    historicalEquityBookValue,
+    valuationModel,
+    effectiveActiveValuation,
+    useAssetApproachNAV,
+    navValuationDetails,
+  ]);
+
+
+  // Copy Handlers Waterfall
+  const handleCopyWaterfallMarkdown = () => {
+    const md = generateWaterfallMarkdownTable(
+      waterfallResult,
+      companyName,
+      activeOwnershipPct,
+      activeSharesTransferred
+    );
+    navigator.clipboard.writeText(md);
+    setCopiedWaterfallType('markdown');
+    setTimeout(() => setCopiedWaterfallType(null), 2500);
+  };
+
+  const handleCopyWaterfallNarrative = () => {
+    navigator.clipboard.writeText(waterfallResult.taxAuditNarrative);
+    setCopiedWaterfallType('narrative');
+    setTimeout(() => setCopiedWaterfallType(null), 2500);
+  };
+
+  // Copy Handlers Standard DCF
+  const handleCopyMarkdown = () => {
+    const md = generateValuationMarkdownTable(valuationModel);
+    navigator.clipboard.writeText(md);
+    setCopiedType('markdown');
+    setTimeout(() => setCopiedType(null), 2500);
+  };
+
+  const handleCopyTSV = () => {
+    const tsv = generateValuationTSV(valuationModel);
+    navigator.clipboard.writeText(tsv);
+    setCopiedType('tsv');
+    setTimeout(() => setCopiedType(null), 2500);
+  };
+
+  return (
+    <div className="space-y-6">
+      {/* 1. Header Banner & Kepatuhan Integritas */}
+      <div className="p-6 bg-gradient-to-br from-white via-indigo-50/20 to-teal-50/30 dark:from-slate-900 dark:via-slate-900/90 dark:to-indigo-950/20 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+        <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-600/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20">
+                Tahap Akhir Valuasi DCF
+              </span>
+              <span className="text-xs text-slate-500 font-medium">
+                Metode Arus Kas Terdiskonto (FCFF & FCFE) · Standar SPI 330 & PMK 172/2023
+              </span>
+            </div>
+            <h2 className="text-xl sm:text-2xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Calculator className="w-6 h-6 text-indigo-600 dark:text-indigo-400" />
+              <span>Arus Kas Bebas (FCF), Biaya Modal (WACC), & Nilai Terminal</span>
+            </h2>
+            <p className="text-xs sm:text-sm text-slate-600 dark:text-slate-400 max-w-4xl">
+              Menghitung nilai wajar ekuitas (*Indicative Equity Value*) dan nilai per lembar saham (*Value per Share*) secara simultan.
+              Mengintegrasikan arus kas proforma laba rugi dan neraca, penentuan biaya modal berbasis CAPM & WACC,
+              serta justifikasi kepatuhan perpajakan (*Tax Audit Trail*) untuk pembuktian harga transfer (*arm's length principle*).
+            </p>
+          </div>
+
+          {/* Quick Badges & Export Buttons */}
+          <div className="flex flex-wrap items-center gap-2">
+            <div className="px-3 py-1.5 rounded-xl bg-indigo-500/10 text-indigo-700 dark:text-indigo-300 border border-indigo-500/20 flex items-center gap-1.5 text-xs font-semibold">
+              <ShieldCheck className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <span>SPI 330 & PMK 172 Compliant</span>
+            </div>
+            <button
+              onClick={handleCopyMarkdown}
+              className="px-3 py-1.5 text-xs font-medium rounded-xl bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 transition-colors flex items-center gap-1.5 shadow-2xs"
+              title="Salin tabel ringkasan DCF format Markdown"
+            >
+              {copiedType === 'markdown' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedType === 'markdown' ? 'Tersalin' : 'Salin Markdown'}</span>
+            </button>
+            <button
+              onClick={handleCopyTSV}
+              className="px-3 py-1.5 text-xs font-medium rounded-xl bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 transition-colors flex items-center gap-1.5 shadow-2xs"
+              title="Salin data untuk Microsoft Excel"
+            >
+              {copiedType === 'tsv' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-600" />}
+              <span>{copiedType === 'tsv' ? 'Tersalin Excel' : 'Salin Excel TSV'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* Opsi / Toggle & Modul Sederhana Net Asset Value (Pendekatan Aset / Adjusted Net Asset Method) */}
+      <div className="p-5 rounded-2xl bg-white dark:bg-slate-900 border-2 border-indigo-200 dark:border-indigo-800/70 shadow-xs space-y-4">
+        <div className="flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-md bg-indigo-600 text-white font-bold text-[10px] uppercase font-mono tracking-wider">
+                Opsi Pendekatan Penilaian
+              </span>
+              {isPassiveZeroSales && (
+                <span className="px-2.5 py-0.5 rounded-md bg-amber-500 text-white font-bold text-[10px] uppercase font-mono tracking-wider">
+                  Direkomendasikan: Wajib Pajak Non-Operasional (Penjualan = 0)
+                </span>
+              )}
+            </div>
+            <h3 className="text-sm sm:text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Scale className="w-4 h-4 text-indigo-600 dark:text-indigo-400" />
+              <span>Pendekatan Aset (Metode Net Tangible Asset Value / NTAV)</span>
+            </h3>
+            <p className="text-xs text-slate-500 dark:text-slate-400">
+              Bagi perusahaan holding / pasif / non-operasional (Penjualan = 0), penilaian secara otomatis diarahkan ke <strong>Pendekatan Aset (Metode NTAV / Net Tangible Asset Value)</strong> sesuai SE-54/PJ/2016 &amp; PMK-79/2023 berdasarkan Neraca Historis Terakhir (T0: {navValuationDetails.t0Year}).
+            </p>
+          </div>
+
+          {/* Toggle Switch DCF vs Pendekatan Aset (NTAV) */}
+          <div className="flex items-center gap-2 bg-slate-100 dark:bg-slate-800 p-1.5 rounded-xl border border-slate-200 dark:border-slate-700 shrink-0">
+            <button
+              type="button"
+              disabled={isLocked}
+              onClick={() => setUseAssetApproachNAV(false)}
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                !useAssetApproachNAV
+                  ? 'bg-indigo-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+              }`}
+            >
+              Pendekatan Pendapatan (DCF)
+            </button>
+            <button
+              type="button"
+              disabled={isLocked}
+              onClick={() => setUseAssetApproachNAV(true)}
+              className={`px-3.5 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer ${
+                useAssetApproachNAV
+                  ? 'bg-emerald-600 text-white shadow-xs'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-slate-900'
+              }`}
+            >
+              Pendekatan Aset (NTAV)
+            </button>
+          </div>
+        </div>
+
+        {/* Panel Ringkas Perhitungan Net Tangible Asset Value (NTAV) dari Neraca Historis Terakhir (T0) */}
+        {useAssetApproachNAV && (
+          <div className="pt-3 border-t border-slate-200 dark:border-slate-800 space-y-4">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
+              {/* Kolom 1: Total Aset Berwujud (T0) */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span className="font-semibold uppercase">1. Aset Berwujud Wajar (T0 - {navValuationDetails.t0Year})</span>
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-blue-100 dark:bg-blue-950 text-blue-700 dark:text-blue-300">
+                    Tangible Assets
+                  </span>
+                </div>
+                <div className="text-lg font-extrabold font-mono text-slate-900 dark:text-slate-100">
+                  Rp {fmt(navValuationDetails.adjustedTotalAssets)}
+                </div>
+                <div className="text-[11px] text-slate-500 space-y-0.5 font-mono">
+                  <div className="flex justify-between">
+                    <span>Aktiva Lancar:</span>
+                    <span>Rp {fmt(navValuationDetails.currentAssetsT0)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Aktiva Tetap Bersih:</span>
+                    <span>Rp {fmt(navValuationDetails.fixedAssetsNetT0)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Aktiva Tidak Lancar Lain:</span>
+                    <span>Rp {fmt(navValuationDetails.otherAssetsT0)}</span>
+                  </div>
+                  <div className="flex justify-between text-amber-600 dark:text-amber-400">
+                    <span>(-) Harta Tidak Berwujud:</span>
+                    <span>(Rp {fmt(navValuationDetails.intangibleAssetsT0)})</span>
+                  </div>
+                  <div className="flex justify-between font-bold text-slate-700 dark:text-slate-200 pt-0.5 border-t border-slate-200 dark:border-slate-700">
+                    <span>Total Aset Berwujud (SPT):</span>
+                    <span>Rp {fmt(navValuationDetails.tangibleAssetsT0)}</span>
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-700">
+                  <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Penyesuaian Nilai Wajar Aset Berwujud (+/- Rp):
+                  </label>
+                  <input
+                    type="number"
+                    disabled={isLocked}
+                    value={navAssetAdjustment}
+                    onChange={(e) => setNavAssetAdjustment(Number(e.target.value) || 0)}
+                    className="w-full px-2.5 py-1 text-xs font-mono rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
+                  />
+                </div>
+              </div>
+
+              {/* Kolom 2: Total Liabilitas (T0) */}
+              <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2">
+                <div className="flex items-center justify-between text-xs text-slate-500">
+                  <span className="font-semibold uppercase">2. Total Liabilitas Wajar (T0 - {navValuationDetails.t0Year})</span>
+                  <span className="font-mono text-[10px] px-1.5 py-0.5 rounded bg-rose-100 dark:bg-rose-950 text-rose-700 dark:text-rose-300">
+                    Pengurang
+                  </span>
+                </div>
+                <div className="text-lg font-extrabold font-mono text-rose-600 dark:text-rose-400">
+                  (Rp {fmt(navValuationDetails.adjustedTotalLiabilities)})
+                </div>
+                <div className="text-[11px] text-slate-500 space-y-0.5 font-mono">
+                  <div className="flex justify-between">
+                    <span>Hutang Lancar:</span>
+                    <span>Rp {fmt(navValuationDetails.shortTermLiabT0)}</span>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Hutang Jangka Panjang:</span>
+                    <span>Rp {fmt(navValuationDetails.longTermLiabT0)}</span>
+                  </div>
+                  <div className="flex justify-between font-bold text-slate-700 dark:text-slate-200 pt-0.5 border-t border-slate-200 dark:border-slate-700">
+                    <span>Total Kewajiban SPT:</span>
+                    <span>Rp {fmt(navValuationDetails.totalLiabilitiesT0)}</span>
+                  </div>
+                </div>
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-700">
+                  <label className="block text-[10px] font-semibold text-slate-600 dark:text-slate-300 mb-1">
+                    Penyesuaian Nilai Wajar Liabilitas (+/- Rp):
+                  </label>
+                  <input
+                    type="number"
+                    disabled={isLocked}
+                    value={navLiabilityAdjustment}
+                    onChange={(e) => setNavLiabilityAdjustment(Number(e.target.value) || 0)}
+                    className="w-full px-2.5 py-1 text-xs font-mono rounded border border-slate-300 dark:border-slate-600 bg-white dark:bg-slate-900"
+                  />
+                </div>
+              </div>
+
+              {/* Kolom 3: Nilai Wajar Ekuitas 100% (NTAV) */}
+              <div className="p-4 rounded-xl bg-emerald-50/90 dark:bg-emerald-950/50 border-2 border-emerald-400 dark:border-emerald-700 space-y-2 flex flex-col justify-between">
+                <div className="space-y-1">
+                  <div className="flex items-center justify-between text-xs text-emerald-800 dark:text-emerald-300">
+                    <span className="font-bold uppercase">3. Nilai Wajar Ekuitas 100% (NTAV)</span>
+                    <span className="font-mono text-[10px] px-2 py-0.5 rounded bg-emerald-600 text-white font-bold">
+                      Aktif di Waterfall &amp; KKPn
+                    </span>
+                  </div>
+                  <div className="text-xl sm:text-2xl font-extrabold font-mono text-emerald-700 dark:text-emerald-300">
+                    Rp {fmt(navValuationDetails.navFairEquity100Pct)}
+                  </div>
+                  <p className="text-[11px] text-emerald-800 dark:text-emerald-300">
+                    Rumus: <strong>NTAV = Aset Berwujud Wajar (T0) − Total Liabilitas Wajar (T0)</strong>
+                  </p>
+                </div>
+
+                <div className="pt-2 border-t border-emerald-200 dark:border-emerald-800/80 text-xs font-mono space-y-1 text-emerald-900 dark:text-emerald-200">
+                  <div className="flex justify-between">
+                    <span>Nilai NTAV / Lembar (Sebelum Diskon):</span>
+                    <strong>Rp {new Intl.NumberFormat('id-ID').format(navValuationDetails.navValuePerShare)}</strong>
+                  </div>
+                  <div className="flex justify-between">
+                    <span>Nilai Akhir / Lembar (Pasca DLOC &amp; DLOM):</span>
+                    <strong>Rp {new Intl.NumberFormat('id-ID').format(effectiveFinalValuePerShare)}</strong>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 2. Primary KPI Cards: Nilai Wajar Saham & Hasil DCF Terintegrasi */}
+      <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-3">
+        {/* Nilai Wajar Akhir Per Saham (Setelah DLOC & DLOM) */}
+        <div className="p-4 bg-gradient-to-br from-indigo-600 via-indigo-700 to-teal-700 text-white rounded-xl shadow-md col-span-2 sm:col-span-1 lg:col-span-2 relative overflow-hidden">
+          <div className="flex items-center justify-between gap-1 flex-wrap">
+            <span className="text-[11px] font-bold uppercase tracking-wider text-indigo-100 flex items-center gap-1">
+              <Scale className="w-3.5 h-3.5 text-teal-300" />
+              <span>Nilai Wajar Akhir Per Saham (FMV)</span>
+            </span>
+            <div className="flex items-center gap-1.5">
+              {isFloorSPTActive && (
+                <span
+                  className="text-[10px] px-2 py-0.5 rounded-full bg-amber-400 text-slate-900 font-bold font-mono tracking-wide shadow-xs flex items-center gap-1"
+                  title="Nilai DCF $\le 0$: Nilai pasar wajar secara otomatis dialihkan menggunakan Nilai Buku Ekuitas (SPT) per lembar sesuai PMK 79/2023"
+                >
+                  <span className="w-1.5 h-1.5 rounded-full bg-slate-900 animate-pulse"></span>
+                  Tag SPT
+                </span>
+              )}
+              <span className="text-[10px] px-2 py-0.5 rounded-full bg-white/20 text-white font-mono font-bold">
+                Final Pajak
+              </span>
+            </div>
+          </div>
+          <div className="text-2xl sm:text-3xl font-extrabold font-mono mt-1 text-white flex items-baseline gap-2 flex-wrap">
+            <span>Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(effectiveFinalValuePerShare)}</span>
+            {isFloorSPTActive && (
+              <span className="text-xs font-semibold px-2 py-0.5 rounded-md bg-amber-300/30 text-amber-200 border border-amber-300/40">
+                Floor SPT
+              </span>
+            )}
+          </div>
+          <div className="flex items-center gap-2 mt-2 text-xs text-indigo-100/90 font-medium flex-wrap">
+            {isFloorSPTActive ? (
+              <span className="text-[11px] text-amber-200 bg-black/30 px-2 py-0.5 rounded font-medium border border-amber-300/30">
+                *Fallback Nilai Buku SPT Aktif (Hasil DCF: Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(rawFinalValuePerShare)} &le; 0)
+              </span>
+            ) : (
+              <>
+                <span>DCF Awal: Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(waterfallResult.step4ValuePerSharePreDiscounts)}</span>
+                <span>·</span>
+                <span className="px-1.5 py-0.2 rounded bg-black/20 font-bold font-mono text-teal-200">
+                  Diskon Total: -{waterfallResult.totalEffectiveDiscountPct.toFixed(2)}%
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+
+        {/* Nilai Saham yang Dialihkan (Objek Transaksi Pajak) */}
+        <div className="p-3.5 bg-gradient-to-br from-emerald-500/10 via-white to-white dark:from-emerald-950/40 dark:via-slate-900 dark:to-slate-900 rounded-xl border border-emerald-500/30 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300 uppercase tracking-wider block">
+              Nilai Saham Dialihkan ({activeOwnershipPct}%)
+            </span>
+            {isFloorSPTActive && (
+              <span className="text-[9px] px-1.5 py-0.2 rounded font-bold font-mono bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
+                SPT
+              </span>
+            )}
+          </div>
+          <div className="text-base font-bold font-mono text-emerald-700 dark:text-emerald-300 mt-1 truncate">
+            Rp {fmt(effectiveTransferredSharesValue)}
+          </div>
+          <span className="text-[10px] text-slate-500 dark:text-slate-400 mt-1 block font-mono">
+            {new Intl.NumberFormat('id-ID').format(activeSharesTransferred)} Lbr Saham
+          </span>
+        </div>
+
+        {/* Nilai Dasar Ekuitas 100% (Sebelum Penyesuaian) */}
+        <div className="p-3.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs">
+          <span className="text-[11px] font-semibold text-slate-500 uppercase tracking-wider block">
+            Ekuitas 100% (Pre-Discounts)
+          </span>
+          <div className="text-base font-bold font-mono text-slate-900 dark:text-slate-100 mt-1 truncate">
+            Rp {fmt(waterfallResult.step1BaseEquity100Pct)}
+          </div>
+          <span className="text-[10px] text-slate-400 mt-1 block">
+            Control Basis DCF ({activeMethod})
+          </span>
+        </div>
+
+        {/* Marketable Minority Value (Setelah DLOC) */}
+        <div className="p-3.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs">
+          <span className="text-[11px] font-semibold text-teal-700 dark:text-teal-300 uppercase tracking-wider block">
+            Minority Marketable (DLOC)
+          </span>
+          <div className="text-base font-bold font-mono text-teal-800 dark:text-teal-200 mt-1 truncate">
+            Rp {fmt(waterfallResult.step2MarketableMinorityValue)}
+          </div>
+          <span className="text-[10px] text-teal-600 font-mono mt-1 block">
+            DLOC: -{waterfallResult.step2DlocPctApplied.toFixed(2)}%
+          </span>
+        </div>
+
+        {/* Nilai Wajar Akhir Ekuitas (Setelah DLOM) */}
+        <div className="p-3.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs">
+          <div className="flex items-center justify-between">
+            <span className="text-[11px] font-semibold text-pink-700 dark:text-pink-300 uppercase tracking-wider block">
+              Fair Market Value (DLOM)
+            </span>
+            {isFloorSPTActive && (
+              <span className="text-[9px] px-1.5 py-0.2 rounded font-bold font-mono bg-amber-100 text-amber-800 dark:bg-amber-900/60 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
+                SPT
+              </span>
+            )}
+          </div>
+          <div className="text-base font-bold font-mono text-pink-800 dark:text-pink-200 mt-1 truncate">
+            Rp {fmt(effectiveFinalFairValueOfEquity)}
+          </div>
+          <span className="text-[10px] text-pink-600 font-mono mt-1 block">
+            {isFloorSPTActive ? 'Floor Ekuitas SPT' : `DLOM: -${waterfallResult.step3DlomPctApplied.toFixed(1)}%`}
+          </span>
+        </div>
+      </div>
+
+      {/* 2B. MODUL REKAPITULASI VALUASI SAHAM METODE WATERFALL (DCF + DLOC + DLOM) */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border-2 border-indigo-200 dark:border-indigo-900/70 shadow-sm overflow-hidden">
+        {/* Header Modul Waterfall */}
+        <div className="p-5 bg-gradient-to-r from-indigo-50/80 via-purple-50/50 to-teal-50/60 dark:from-indigo-950/40 dark:via-purple-950/30 dark:to-teal-950/40 border-b border-indigo-200 dark:border-indigo-800 flex flex-col lg:flex-row lg:items-center justify-between gap-4">
+          <div className="space-y-1">
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-indigo-600 text-white shadow-2xs">
+                Metode Waterfall Penilaian Saham
+              </span>
+              <span className="px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-600/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20">
+                SPI 330 & PMK 172/2023
+              </span>
+              <span className="text-xs text-slate-500 font-medium">
+                Urutan: Arus Kas 100% &rarr; Diskon Kendali (DLOC) &rarr; Diskon Likuiditas (DLOM)
+              </span>
+            </div>
+            <h3 className="text-lg sm:text-xl font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Workflow className="w-5 h-5 text-indigo-600 dark:text-indigo-400" />
+              <span>Rekapitulasi Nilai Wajar Saham: Penggabungan DCF, DLOC, & DLOM</span>
+            </h3>
+            <p className="text-xs text-slate-600 dark:text-slate-400 max-w-4xl leading-relaxed">
+              Mengintegrasikan seluruh hasil modul: Nilai Dasar Ekuitas 100% (DCF), persentase diskon pengendalian (DLOC {activeDlocPct}%),
+              dan persentase diskon likuiditas pasar (DLOM {activeDlomPct}%) secara berjenjang untuk menetapkan nilai wajar saham transaksi pajak.
+            </p>
+          </div>
+
+          <div className="flex items-center gap-2 flex-wrap shrink-0">
+            <button
+              onClick={handleCopyWaterfallMarkdown}
+              className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 hover:bg-slate-50 dark:hover:bg-slate-750 transition-colors flex items-center gap-1.5 shadow-2xs"
+              title="Salin Tabel Rekapitulasi Waterfall (Markdown)"
+            >
+              {copiedWaterfallType === 'markdown' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedWaterfallType === 'markdown' ? 'Tabel Tersalin' : 'Salin Tabel (MD)'}</span>
+            </button>
+
+            <button
+              onClick={handleCopyWaterfallNarrative}
+              className="px-3 py-1.5 text-xs font-semibold rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 hover:bg-indigo-100 dark:hover:bg-indigo-900 transition-colors flex items-center gap-1.5 shadow-2xs"
+              title="Salin Catatan Defensibilitas Pajak Lengkap"
+            >
+              {copiedWaterfallType === 'narrative' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />}
+              <span>{copiedWaterfallType === 'narrative' ? 'Narasi Tersalin' : 'Salin Audit Trail'}</span>
+            </button>
+
+            <button
+              onClick={() => setIsWaterfallExpanded(!isWaterfallExpanded)}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200"
+              title={isWaterfallExpanded ? 'Tutup Panel Waterfall' : 'Buka Panel Waterfall'}
+            >
+              {isWaterfallExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+            </button>
+          </div>
+        </div>
+
+        {isWaterfallExpanded && (
+          <div className="p-5 space-y-6">
+            {/* Toolbar Kontrol Sinkronisasi & Parameter Transaksi */}
+            <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700 flex flex-col md:flex-row md:items-center justify-between gap-4">
+              <div className="flex items-center gap-3 flex-wrap text-xs">
+                <button
+                  type="button"
+                  onClick={() => setIsSyncWithQuestionnaire(!isSyncWithQuestionnaire)}
+                  className={`px-3 py-1.5 rounded-xl font-bold flex items-center gap-1.5 transition-all shadow-2xs ${
+                    isSyncWithQuestionnaire
+                      ? 'bg-emerald-600 text-white'
+                      : 'bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700'
+                  }`}
+                >
+                  <RefreshCw className={`w-3.5 h-3.5 ${isSyncWithQuestionnaire ? 'animate-spin-slow' : ''}`} />
+                  <span>
+                    {isSyncWithQuestionnaire
+                      ? `Tersinkron Kuesioner (DLOM ${activeDlomPct}% | DLOC ${activeDlocPct}%)`
+                      : 'Mode Simulasi Manual (Kustom Diskon)'}
+                  </span>
+                </button>
+
+                <label className="flex items-center gap-2 cursor-pointer font-medium text-slate-700 dark:text-slate-300">
+                  <input
+                    type="checkbox"
+                    checked={applyDloc}
+                    disabled={isLocked}
+                    onChange={(e) => handleToggleApplyDloc(e.target.checked)}
+                    className="w-4 h-4 text-teal-600 rounded focus:ring-teal-500 disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                  <span>
+                    Terapkan DLOC ({activeOwnershipPct < 50 ? `Status Saham Minoritas: ${activeOwnershipPct}% < 50%` : `Status Saham Mayoritas / Pengendali: ${activeOwnershipPct}% ≥ 50%`})
+                  </span>
+                </label>
+              </div>
+
+              {/* Slider / Input Parameter jika dalam mode simulasi */}
+              {!isSyncWithQuestionnaire && (
+                <div className="flex items-center gap-3 text-xs flex-wrap">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-500">DLOC:</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      max="90"
+                      value={activeDlocPct}
+                      onChange={(e) => setActiveDlocPct(Number(e.target.value))}
+                      className="w-16 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 font-mono text-center font-bold"
+                    />
+                    <span>%</span>
+                  </div>
+
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-slate-500">DLOM:</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0"
+                      max="90"
+                      value={activeDlomPct}
+                      onChange={(e) => setActiveDlomPct(Number(e.target.value))}
+                      className="w-16 px-2 py-1 rounded border border-slate-300 dark:border-slate-700 font-mono text-center font-bold"
+                    />
+                    <span>%</span>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* BAGIAN 1: Urutan Penggabungan & Logika Perhitungan (Waterfall Visual 4 Langkah) */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <Layers className="w-4 h-4 text-indigo-600" />
+                  <span>BAGIAN 1: URUTAN PENGGABUNGAN & LOGIKA PERHITUNGAN (WATERFALL METHOD)</span>
+                </h4>
+                <span className="text-[11px] text-slate-500 font-mono">
+                  Prinsip Kelaziman & Kewajaran Usaha (Arm&apos;s Length Principle)
+                </span>
+              </div>
+
+              <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
+                {/* Langkah 1 */}
+                <div className="p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 relative flex flex-col justify-between">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 font-mono">
+                        LANGKAH 1
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-mono">Basis 100%</span>
+                    </div>
+                    <h5 className="font-bold text-xs text-slate-900 dark:text-slate-100">
+                      Nilai Dasar Ekuitas 100%
+                    </h5>
+                    <p className="text-[11px] text-slate-500">
+                      Control Basis / Enterprise-to-Equity dari hasil DCF ({activeMethod})
+                    </p>
+                  </div>
+                  <div className="pt-3 border-t border-slate-200 dark:border-slate-700 mt-2">
+                    <div className="text-base font-extrabold font-mono text-indigo-700 dark:text-indigo-300 truncate">
+                      Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(waterfallResult.step1BaseEquity100Pct)}
+                    </div>
+                    <span className="text-[10px] text-slate-400 block mt-0.5 font-mono">
+                      Setara Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(waterfallResult.step4ValuePerSharePreDiscounts)} / lbr
+                    </span>
+                  </div>
+                </div>
+
+                {/* Langkah 2 */}
+                <div className="p-4 rounded-xl bg-teal-50/50 dark:bg-teal-950/20 border border-teal-200 dark:border-teal-800/60 relative flex flex-col justify-between">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-teal-100 dark:bg-teal-950/80 text-teal-800 dark:text-teal-200 font-mono">
+                        LANGKAH 2
+                      </span>
+                      <span className="text-[10px] font-bold font-mono text-teal-700 dark:text-teal-300">
+                        -{waterfallResult.step2DlocPctApplied.toFixed(2)}%
+                      </span>
+                    </div>
+                    <h5 className="font-bold text-xs text-teal-950 dark:text-teal-100">
+                      Penerapan Diskon DLOC
+                    </h5>
+                    <p className="text-[11px] text-teal-800 dark:text-teal-300">
+                      Pengurangan hak kendali minoritas ({activeDlocScore}/5 faktor kuesioner)
+                    </p>
+                  </div>
+                  <div className="pt-3 border-t border-teal-200 dark:border-teal-800 mt-2">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 line-through truncate font-mono">
+                      Diskon: Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(waterfallResult.step2DlocDiscountRp)}
+                    </div>
+                    <div className="text-base font-extrabold font-mono text-teal-800 dark:text-teal-200 truncate mt-0.5">
+                      Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(waterfallResult.step2MarketableMinorityValue)}
+                    </div>
+                    <span className="text-[10px] text-teal-700 dark:text-teal-400 block font-semibold mt-0.5">
+                      = Marketable Minority Value
+                    </span>
+                  </div>
+                </div>
+
+                {/* Langkah 3 */}
+                <div className="p-4 rounded-xl bg-pink-50/50 dark:bg-pink-950/20 border border-pink-200 dark:border-pink-800/60 relative flex flex-col justify-between">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-pink-100 dark:bg-pink-950/80 text-pink-800 dark:text-pink-200 font-mono">
+                        LANGKAH 3
+                      </span>
+                      <span className="text-[10px] font-bold font-mono text-pink-700 dark:text-pink-300">
+                        -{waterfallResult.step3DlomPctApplied.toFixed(1)}%
+                      </span>
+                    </div>
+                    <h5 className="font-bold text-xs text-pink-950 dark:text-pink-100">
+                      Penerapan Diskon DLOM
+                    </h5>
+                    <p className="text-[11px] text-pink-800 dark:text-pink-300">
+                      Diterapkan atas nilai setelah DLOC (10 faktor kuesioner)
+                    </p>
+                  </div>
+                  <div className="pt-3 border-t border-pink-200 dark:border-pink-800 mt-2">
+                    <div className="text-xs text-slate-500 dark:text-slate-400 line-through truncate font-mono">
+                      Diskon: Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(waterfallResult.step3DlomDiscountRp)}
+                    </div>
+                    <div className="text-base font-extrabold font-mono text-pink-800 dark:text-pink-200 truncate mt-0.5 flex items-center justify-between">
+                      <span>Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(effectiveFinalFairValueOfEquity)}</span>
+                      {isFloorSPTActive && (
+                        <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-400 text-slate-900 font-bold font-mono">SPT</span>
+                      )}
+                    </div>
+                    <span className="text-[10px] text-pink-700 dark:text-pink-400 block font-semibold mt-0.5">
+                      {isFloorSPTActive ? '= Floor Ekuitas SPT' : '= Fair Market Value (FMV)'}
+                    </span>
+                  </div>
+                </div>
+
+                {/* Langkah 4 */}
+                <div className="p-4 rounded-xl bg-emerald-50/70 dark:bg-emerald-950/30 border-2 border-emerald-500/50 relative flex flex-col justify-between shadow-2xs">
+                  <div className="space-y-1">
+                    <div className="flex items-center justify-between">
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-600 text-white font-mono">
+                        LANGKAH 4
+                      </span>
+                      <div className="flex items-center gap-1">
+                        {isFloorSPTActive && (
+                          <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-400 text-slate-900 font-bold font-mono">
+                            Tag SPT
+                          </span>
+                        )}
+                        <span className="text-[10px] font-bold font-mono text-emerald-700 dark:text-emerald-300">
+                          Porsi {activeOwnershipPct}%
+                        </span>
+                      </div>
+                    </div>
+                    <h5 className="font-bold text-xs text-emerald-950 dark:text-emerald-100">
+                      Nilai Objek Transaksi Pajak
+                    </h5>
+                    <p className="text-[11px] text-emerald-800 dark:text-emerald-300">
+                      Konversi nilai per lembar & saham dialihkan
+                    </p>
+                  </div>
+                  <div className="pt-3 border-t border-emerald-300 dark:border-emerald-800 mt-2">
+                    <div className="text-lg font-black font-mono text-emerald-800 dark:text-emerald-200 truncate">
+                      Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(effectiveTransferredSharesValue)}
+                    </div>
+                    <span className="text-xs text-emerald-700 dark:text-emerald-300 block font-bold font-mono mt-0.5">
+                      Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(effectiveFinalValuePerShare)} / lembar {isFloorSPTActive ? '(SPT)' : ''}
+                    </span>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* BAGIAN 2: Tampilan Tabel Rekapitulasi (Executive Summary Table) */}
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <Table className="w-4 h-4 text-indigo-600" />
+                  <span>BAGIAN 2: TABEL REKAPITULASI VALUASI (EXECUTIVE SUMMARY TABLE)</span>
+                </h4>
+                <span className="text-[11px] text-slate-400">Format Laporan Penilaian Resmi Lampiran SPT 1771</span>
+              </div>
+
+              <div className="overflow-x-auto border border-slate-300 dark:border-slate-700 rounded-xl shadow-2xs">
+                <table id="table-valuasi-dcf-waterfall" className="w-full text-xs text-left border-collapse">
+                  <thead>
+                    <tr className="bg-slate-100 dark:bg-slate-800 font-bold border-b border-slate-300 dark:border-slate-700 text-slate-700 dark:text-slate-300 text-[11px]">
+                      <th className="py-2.5 px-3 text-center w-12 border-r border-slate-300 dark:border-slate-700">NO</th>
+                      <th className="py-2.5 px-4 border-r border-slate-300 dark:border-slate-700">KOMPONEN / TAHAPAN PENILAIAN</th>
+                      <th className="py-2.5 px-4 border-r border-slate-300 dark:border-slate-700">BASIS NILAI / FORMULA PERHITUNGAN</th>
+                      <th className="py-2.5 px-3 text-center w-36 border-r border-slate-300 dark:border-slate-700">PENYESUAIAN (%)</th>
+                      <th className="py-2.5 px-4 text-right border-r border-slate-300 dark:border-slate-700">NOMINAL RUPIAH (RP)</th>
+                      <th className="py-2.5 px-3 text-right w-36">PER LEMBAR (RP)</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-slate-200 dark:divide-slate-800 font-sans">
+                    {/* Baris 1: Nilai Dasar Ekuitas 100% */}
+                    <tr className="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                      <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-500 border-r border-slate-200 dark:border-slate-700">1</td>
+                      <td className="py-2.5 px-4 font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700">
+                        Nilai Total Ekuitas 100% (Sebelum Penyesuaian)
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-700 text-[11.5px]">
+                        DCF Model ({activeMethod}) · Arus Kas Bebas Terdiskonto 5 Thn + Nilai Terminal
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono font-semibold text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-700">
+                        Basis 100,00%
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono font-bold text-indigo-700 dark:text-indigo-300 border-r border-slate-200 dark:border-slate-700">
+                        Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(waterfallResult.step1BaseEquity100Pct)}
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-300">
+                        Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(waterfallResult.step4ValuePerSharePreDiscounts)}
+                      </td>
+                    </tr>
+
+                    {/* Baris 2: Diskon Pengendalian DLOC */}
+                    <tr className="bg-teal-50/30 dark:bg-teal-950/10 hover:bg-teal-50/60 dark:hover:bg-teal-950/20">
+                      <td className="py-2.5 px-3 text-center font-mono font-bold text-teal-700 dark:text-teal-400 border-r border-slate-200 dark:border-slate-700">2</td>
+                      <td className="py-2.5 px-4 font-semibold text-teal-950 dark:text-teal-200 border-r border-slate-200 dark:border-slate-700">
+                        Diskon Pengendalian (Discount for Lack of Control / DLOC)
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-700 text-[11.5px]">
+                        Hasil Kuesioner DLOC ({activeDlocScore}/5 faktor): Ketiadaan Kendali Operasional
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono font-bold text-teal-700 dark:text-teal-300 border-r border-slate-200 dark:border-slate-700">
+                        -{waterfallResult.step2DlocPctApplied.toFixed(2)}%
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono font-semibold text-teal-800 dark:text-teal-300 border-r border-slate-200 dark:border-slate-700">
+                        (Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(waterfallResult.step2DlocDiscountRp)})
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono text-teal-700 dark:text-teal-400 text-[11px]">
+                        -(Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(totalShares > 0 ? (waterfallResult.step2DlocDiscountRp / totalShares) : 0)})
+                      </td>
+                    </tr>
+
+                    {/* Baris 3: Marketable Minority Value */}
+                    <tr className="bg-teal-100/40 dark:bg-teal-950/30 font-bold border-t border-b border-teal-200 dark:border-teal-800">
+                      <td className="py-2 px-3 text-center font-mono text-teal-800 dark:text-teal-300 border-r border-teal-200 dark:border-teal-800">-</td>
+                      <td colSpan={2} className="py-2 px-4 text-teal-950 dark:text-teal-100 border-r border-teal-200 dark:border-teal-800 uppercase text-[11px] tracking-wide">
+                        Marketable Minority Value (Nilai Minoritas Berbasis Pasar)
+                      </td>
+                      <td className="py-2 px-3 text-center font-mono text-teal-800 dark:text-teal-200 border-r border-teal-200 dark:border-teal-800">
+                        {(100 - waterfallResult.step2DlocPctApplied).toFixed(2)}%
+                      </td>
+                      <td className="py-2 px-4 text-right font-mono text-teal-900 dark:text-teal-100 border-r border-teal-200 dark:border-teal-800">
+                        Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(waterfallResult.step2MarketableMinorityValue)}
+                      </td>
+                      <td className="py-2 px-3 text-right font-mono text-teal-900 dark:text-teal-100">
+                        Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(totalShares > 0 ? (waterfallResult.step2MarketableMinorityValue / totalShares) : 0)}
+                      </td>
+                    </tr>
+
+                    {/* Baris 4: Diskon Likuiditas DLOM */}
+                    <tr className="bg-pink-50/30 dark:bg-pink-950/10 hover:bg-pink-50/60 dark:hover:bg-pink-950/20">
+                      <td className="py-2.5 px-3 text-center font-mono font-bold text-pink-700 dark:text-pink-400 border-r border-slate-200 dark:border-slate-700">3</td>
+                      <td className="py-2.5 px-4 font-semibold text-pink-950 dark:text-pink-200 border-r border-slate-200 dark:border-slate-700">
+                        Diskon Likuiditas Pasar (Discount for Lack of Marketability / DLOM)
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-700 text-[11.5px]">
+                        Hasil Kuesioner DLOM ({activeDlomScore}/10 faktor) diaplikasikan atas nilai setelah DLOC
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono font-bold text-pink-700 dark:text-pink-300 border-r border-slate-200 dark:border-slate-700">
+                        -{waterfallResult.step3DlomPctApplied.toFixed(1)}%
+                      </td>
+                      <td className="py-2.5 px-4 text-right font-mono font-semibold text-pink-800 dark:text-pink-300 border-r border-slate-200 dark:border-slate-700">
+                        (Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(waterfallResult.step3DlomDiscountRp)})
+                      </td>
+                      <td className="py-2.5 px-3 text-right font-mono text-pink-700 dark:text-pink-400 text-[11px]">
+                        -(Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(totalShares > 0 ? (waterfallResult.step3DlomDiscountRp / totalShares) : 0)})
+                      </td>
+                    </tr>
+
+                    {/* Baris 5: Nilai Wajar Akhir Ekuitas Keseluruhan */}
+                    <tr className="bg-emerald-100/50 dark:bg-emerald-950/40 font-extrabold border-t-2 border-emerald-300 dark:border-emerald-700 text-emerald-950 dark:text-emerald-100">
+                      <td className="py-3 px-3 text-center font-mono border-r border-emerald-200 dark:border-emerald-800 text-sm">4</td>
+                      <td className="py-3 px-4 border-r border-emerald-200 dark:border-emerald-800">
+                        Nilai Wajar Akhir Ekuitas Keseluruhan (Fair Market Value)
+                      </td>
+                      <td className="py-3 px-4 text-emerald-800 dark:text-emerald-300 border-r border-emerald-200 dark:border-emerald-800 font-normal text-[11.5px]">
+                        Nilai Ekuitas Setelah DLOC × (1 - DLOM) · Sesuai SPI 330
+                      </td>
+                      <td className="py-3 px-3 text-center font-mono text-emerald-800 dark:text-emerald-200 border-r border-emerald-200 dark:border-emerald-800">
+                        Net {(100 - waterfallResult.totalEffectiveDiscountPct).toFixed(2)}%
+                      </td>
+                      <td className="py-3 px-4 text-right font-mono text-sm text-emerald-900 dark:text-emerald-100 border-r border-emerald-200 dark:border-emerald-800">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {isFloorSPTActive && (
+                            <span className="text-[9px] px-1.5 py-0.2 rounded bg-amber-400 text-slate-900 font-bold font-mono">
+                              SPT
+                            </span>
+                          )}
+                          <span>Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(effectiveFinalFairValueOfEquity)}</span>
+                        </div>
+                      </td>
+                      <td className="py-3 px-3 text-right font-mono text-sm text-emerald-900 dark:text-emerald-100">
+                        Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(effectiveFinalValuePerShare)}
+                      </td>
+                    </tr>
+
+                    {/* Baris 6: Nilai Wajar per Lembar Saham */}
+                    <tr className="bg-white dark:bg-slate-900 hover:bg-slate-50 dark:hover:bg-slate-800/50">
+                      <td className="py-2.5 px-3 text-center font-mono font-bold text-slate-500 border-r border-slate-200 dark:border-slate-700">5</td>
+                      <td className="py-2.5 px-4 font-bold text-slate-900 dark:text-slate-100 border-r border-slate-200 dark:border-slate-700">
+                        Nilai Wajar per Lembar Saham (Value Per Share)
+                      </td>
+                      <td className="py-2.5 px-4 text-slate-600 dark:text-slate-400 border-r border-slate-200 dark:border-slate-700 text-[11.5px]">
+                        Nilai Wajar Akhir Ekuitas / Total Saham Beredar ({new Intl.NumberFormat('id-ID').format(totalShares)} Lbr)
+                      </td>
+                      <td className="py-2.5 px-3 text-center font-mono text-slate-500 border-r border-slate-200 dark:border-slate-700">-</td>
+                      <td colSpan={2} className="py-2.5 px-4 text-right font-mono font-extrabold text-indigo-700 dark:text-indigo-300 text-sm">
+                        <div className="flex items-center justify-end gap-1.5">
+                          {isFloorSPTActive && (
+                            <span className="text-[10px] px-1.5 py-0.5 rounded bg-amber-400 text-slate-900 font-bold font-mono">
+                              Tag SPT
+                            </span>
+                          )}
+                          <span>Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(effectiveFinalValuePerShare)} / lembar</span>
+                        </div>
+                      </td>
+                    </tr>
+
+                    {/* Baris 7: Total Nilai Saham yang Dialihkan */}
+                    <tr className="bg-gradient-to-r from-emerald-600 to-teal-700 text-white font-extrabold">
+                      <td className="py-3 px-3 text-center font-mono border-r border-emerald-500 text-sm">6</td>
+                      <td className="py-3 px-4 border-r border-emerald-500">
+                        Total Nilai Saham yang Dialihkan (Objek Transaksi Pajak)
+                      </td>
+                      <td className="py-3 px-4 text-emerald-100 border-r border-emerald-500 font-normal text-[11.5px]">
+                        Nilai Wajar per Lembar × Jumlah Saham Dialihkan ({new Intl.NumberFormat('id-ID').format(activeSharesTransferred)} Lembar / {activeOwnershipPct}%)
+                      </td>
+                      <td className="py-3 px-3 text-center font-mono text-emerald-200 border-r border-emerald-500">
+                        Porsi {activeOwnershipPct.toFixed(1)}%
+                      </td>
+                      <td colSpan={2} className="py-3 px-4 text-right font-mono text-base sm:text-lg text-white">
+                        <div className="flex items-center justify-end gap-2">
+                          {isFloorSPTActive && (
+                            <span className="text-xs px-2 py-0.5 rounded bg-amber-400 text-slate-900 font-bold font-mono">
+                              Tag SPT
+                            </span>
+                          )}
+                          <span>Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(effectiveTransferredSharesValue)}</span>
+                        </div>
+                      </td>
+                    </tr>
+                  </tbody>
+                </table>
+              </div>
+
+              {/* Notice Banner jika Aturan Pengaman Floor SPT Aktif */}
+              {isFloorSPTActive && (
+                <div className="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-300 dark:border-amber-800 text-amber-900 dark:text-amber-200 text-xs flex items-start gap-2.5 shadow-2xs">
+                  <ShieldCheck className="w-5 h-5 text-amber-600 dark:text-amber-400 shrink-0 mt-0.5" />
+                  <div className="space-y-1">
+                    <p className="font-bold flex items-center gap-1.5 flex-wrap">
+                      <span>Aturan Pengaman Nilai Buku Ekuitas SPT Aktif (Safety Floor Value)</span>
+                      <span className="text-[10px] px-2 py-0.2 rounded-full bg-amber-200 dark:bg-amber-800 text-amber-900 dark:text-amber-100 font-mono">
+                        PMK 79/2023 & SE-2/PJ./2026
+                      </span>
+                    </p>
+                    <p className="text-[11.5px] leading-relaxed text-amber-800 dark:text-amber-300">
+                      Karena hasil simulasi diskonto arus kas (DCF Model) bernilai nihil atau negatif (Rp {new Intl.NumberFormat('id-ID').format(rawFinalValuePerShare)} per lembar), maka sesuai asas kepatutan perpajakan dan pencegahan pengalihan harta di bawah nilai wajar artifisial, nilai wajar per lembar saham ditetapkan menggunakan batas bawah <strong>Nilai Buku Ekuitas Tahun Basis SPT (Rp {new Intl.NumberFormat('id-ID').format(historicalEquityBookValue)} per lembar)</strong>.
+                    </p>
+                  </div>
+                </div>
+              )}
+            </div>
+
+            {/* BAGIAN 3: Ringkasan Catatan Audit Trail & Defensibilitas Pajak */}
+            <div className="space-y-2 pt-2">
+              <div className="flex items-center justify-between">
+                <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800 dark:text-slate-200 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <span>BAGIAN 3: RINGKASAN CATATAN AUDIT TRAIL & DEFENSIBILITAS PAJAK (PMK 172/2023)</span>
+                </h4>
+                <button
+                  onClick={handleCopyWaterfallNarrative}
+                  className="text-xs text-indigo-600 hover:underline flex items-center gap-1 font-semibold"
+                >
+                  <Copy className="w-3.5 h-3.5" />
+                  <span>{copiedWaterfallType === 'narrative' ? 'Tersalin!' : 'Salin Paragraf Audit Trail'}</span>
+                </button>
+              </div>
+
+              <div className="p-4 bg-slate-50 dark:bg-slate-800/60 rounded-xl border border-slate-200 dark:border-slate-700 text-xs text-slate-800 dark:text-slate-200 leading-relaxed font-sans shadow-2xs whitespace-pre-line">
+                {waterfallResult.taxAuditNarrative}
+              </div>
+
+              <div className="p-3 bg-emerald-50/70 dark:bg-emerald-950/20 rounded-xl border border-emerald-200 dark:border-emerald-800/60 flex items-start gap-2.5 text-[11.5px] text-emerald-900 dark:text-emerald-300">
+                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" />
+                <p>
+                  <strong>Kepatuhan Metodologi Bertingkat:</strong> Penerapan DLOC terlebih dahulu untuk mengubah basis nilai dari
+                  <em> Control Basis</em> menjadi <em>Marketable Minority Value</em>, diikuti oleh penerapan DLOM untuk mengkompensasi
+                  ketiadaan likuiditas pasar bursa, adalah metodologi universal yang diakui secara tegas oleh <strong>Standar Penilaian Indonesia (SPI 330)</strong>,
+                  <strong>International Valuation Standards (IVS 200)</strong>, dan regulasi <strong>PMK 172/2023</strong> guna memastikan keabsahan
+                  pembuktian prinsip kewajaran dan kelaziman usaha (<em>Arm&apos;s Length Principle</em>) pada pengalihan saham afiliasi.
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 3. Panel Kalibrasi Biaya Modal (WACC / CAPM) & Asumsi Nilai Terminal */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs overflow-hidden">
+        <div
+          onClick={() => setIsDriversExpanded(!isDriversExpanded)}
+          className="p-4 sm:p-5 flex items-center justify-between cursor-pointer hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors"
+        >
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-indigo-600/10 text-indigo-600 dark:text-indigo-400">
+              <Sliders className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <span>Panel Kalibrasi Biaya Modal (WACC / CAPM) & Nilai Terminal (Terminal Value)</span>
+                <span className="text-xs px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-mono">
+                  Rf · Beta · MRP · Kd · WACC · g
+                </span>
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Konfigurasikan parameter tingkat diskonto berbasis data pasar modal Indonesia dan rujukan regulasi perpajakan.
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                if (!isLocked) handleResetToBaseline();
+              }}
+              disabled={isLocked}
+              className={`px-2.5 py-1 text-xs font-medium rounded-lg transition-colors flex items-center gap-1 border border-slate-200 dark:border-slate-700 ${
+                isLocked
+                  ? 'opacity-50 cursor-not-allowed text-slate-400'
+                  : 'text-slate-600 dark:text-slate-300 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/40'
+              }`}
+              title={isLocked ? 'Parameter dikunci (Bungkus aktif)' : 'Reset seluruh parameter diskonto ke benchmark standar'}
+            >
+              <RefreshCw className="w-3.5 h-3.5" />
+              <span>Reset Benchmark</span>
+            </button>
+            <div className="p-1 rounded-lg text-slate-400 hover:text-slate-600">
+              {isDriversExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+            </div>
+          </div>
+        </div>
+
+        {isDriversExpanded && (
+          <div className="p-5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/50 dark:bg-slate-950/40 space-y-6">
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+              {/* Kolom 1: Cost of Equity (CAPM) */}
+              <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                    <TrendingUp className="w-4 h-4 text-indigo-600" />
+                    <span>1. Cost of Equity (CAPM)</span>
+                  </span>
+                  <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-md bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                    Ke: {valuationModel.waccBreakdown.costOfEquityKe}%
+                  </span>
+                </div>
+
+                {/* Risk-Free Rate Rf */}
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Tingkat Bebas Risiko (Rf - SBN 10 Thn):
+                    </span>
+                    <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
+                      {riskFreeRateRf}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="5.0"
+                    max="8.5"
+                    step="0.05"
+                    value={riskFreeRateRf}
+                    disabled={isLocked}
+                    onChange={(e) => setRiskFreeRateRf(Number(e.target.value))}
+                    className="w-full accent-indigo-600 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-400">
+                    <span>5.0%</span>
+                    <span>Benchmark SBN 10-Thn RI: ~6.75%</span>
+                    <span>8.5%</span>
+                  </div>
+                </div>
+
+                {/* Beta Saham */}
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Beta Saham Industri (β Equity):
+                    </span>
+                    <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
+                      {betaEquity.toFixed(2)}x
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.5"
+                    max="1.8"
+                    step="0.05"
+                    value={betaEquity}
+                    disabled={isLocked}
+                    onChange={(e) => setBetaEquity(Number(e.target.value))}
+                    className="w-full accent-indigo-600 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-400">
+                    <span>0.50x (Defensif)</span>
+                    <span>0.95x (Manufaktur)</span>
+                    <span>1.80x (Agresif)</span>
+                  </div>
+                </div>
+
+                {/* Market Risk Premium (MRP) */}
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Market Risk Premium (MRP Indonesia):
+                    </span>
+                    <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
+                      {marketRiskPremiumMRP}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="4.0"
+                    max="8.0"
+                    step="0.1"
+                    value={marketRiskPremiumMRP}
+                    disabled={isLocked}
+                    onChange={(e) => setMarketRiskPremiumMRP(Number(e.target.value))}
+                    className="w-full accent-indigo-600 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-400">
+                    <span>4.0%</span>
+                    <span>Damodaran ERP: 5.50%</span>
+                    <span>8.0%</span>
+                  </div>
+                </div>
+
+                {/* Size / Company Risk Premium (SCRP) */}
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Size & Specific Risk Premium (SCRP):
+                    </span>
+                    <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
+                      {sizeRiskPremiumSCRP}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0.0"
+                    max="4.0"
+                    step="0.25"
+                    value={sizeRiskPremiumSCRP}
+                    disabled={isLocked}
+                    onChange={(e) => setSizeRiskPremiumSCRP(Number(e.target.value))}
+                    className="w-full accent-indigo-600 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-400">
+                    <span>0.0% (Tbk Besar)</span>
+                    <span>1.50% (Non-Tbk)</span>
+                    <span>4.0% (Tinggi)</span>
+                  </div>
+                </div>
+              </div>
+
+              {/* Kolom 2: Cost of Debt & Struktur Modal (WACC) */}
+              <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                    <Scale className="w-4 h-4 text-teal-600" />
+                    <span>2. Cost of Debt & Struktur WACC</span>
+                  </span>
+                  <span className="text-xs font-mono font-bold px-2 py-0.5 rounded-md bg-teal-50 dark:bg-teal-950/60 text-teal-700 dark:text-teal-300">
+                    WACC: {valuationModel.waccBreakdown.wacc}%
+                  </span>
+                </div>
+
+                {/* Suku Bunga Pinjaman Pre-Tax Kd */}
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Suku Bunga Pinjaman (SEKI Tabel I.26):
+                    </span>
+                    <span className="font-mono font-bold text-teal-700 dark:text-teal-300">
+                      {preTaxCostOfDebt}%
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="6.0"
+                    max="13.0"
+                    step="0.1"
+                    value={preTaxCostOfDebt}
+                    disabled={isLocked}
+                    onChange={(e) => setPreTaxCostOfDebt(Number(e.target.value))}
+                    className="w-full accent-teal-600 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-400">
+                    <span>6.0%</span>
+                    <span>Benchmark BI: 8.65%</span>
+                    <span>13.0%</span>
+                  </div>
+                </div>
+
+                {/* Tarif Pajak Efektif (Tax Shield) */}
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Tarif PPh Badan (Perisai Pajak):
+                    </span>
+                    <span className="font-mono font-bold text-slate-800 dark:text-slate-200">
+                      {effectiveTaxRate}% (Kd Net: {valuationModel.waccBreakdown.costOfDebtAfterTaxKd}%)
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="15.0"
+                    max="25.0"
+                    step="0.5"
+                    value={effectiveTaxRate}
+                    disabled={isLocked}
+                    onChange={(e) => setEffectiveTaxRate(Number(e.target.value))}
+                    className="w-full accent-teal-600 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-400">
+                    <span>15.0%</span>
+                    <span>Tarif UU HPP: 22.0%</span>
+                    <span>25.0%</span>
+                  </div>
+                </div>
+
+                {/* Bobot Utang Wd vs Ekuitas We */}
+                <div className="space-y-1.5">
+                  <div className="flex justify-between text-xs">
+                    <span className="text-slate-600 dark:text-slate-400">
+                      Bobot Struktur Modal (Wd : We):
+                    </span>
+                    <span className="font-mono font-bold text-teal-700 dark:text-teal-300">
+                      {targetDebtWeightPct}% Utang : {100 - targetDebtWeightPct}% Ekuitas
+                    </span>
+                  </div>
+                  <input
+                    type="range"
+                    min="0"
+                    max="50"
+                    step="5"
+                    value={targetDebtWeightPct}
+                    disabled={isLocked}
+                    onChange={(e) => setTargetDebtWeightPct(Number(e.target.value))}
+                    className="w-full accent-teal-600 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                  />
+                  <div className="flex justify-between text-[10px] text-slate-400">
+                    <span>0% (All Equity)</span>
+                    <span>20% (Konservatif)</span>
+                    <span>50% (Leverage)</span>
+                  </div>
+                </div>
+
+                <div className="p-2.5 rounded-lg bg-teal-50/50 dark:bg-teal-950/30 border border-teal-200 dark:border-teal-900/50 text-[11px] text-teal-800 dark:text-teal-200 leading-tight">
+                  <ShieldCheck className="w-3.5 h-3.5 inline mr-1 text-teal-600" />
+                  Beban bunga diakui secara fiskal penuh (PMK 169/2015) menghasilkan perisai pajak resmi.
+                </div>
+              </div>
+
+              {/* Kolom 3: Asumsi Nilai Terminal & Lembar Saham */}
+              <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 space-y-4">
+                <div className="flex items-center justify-between pb-2 border-b border-slate-100 dark:border-slate-800">
+                  <span className="text-xs font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                    <Sparkles className="w-4 h-4 text-amber-600" />
+                    <span>3. Nilai Terminal & Saham</span>
+                  </span>
+                  <div className="flex items-center gap-1 text-[11px]">
+                    <button
+                      onClick={() => !isLocked && setTerminalMethod('gordon')}
+                      disabled={isLocked}
+                      className={`px-2 py-0.5 rounded font-medium transition-colors ${
+                        terminalMethod === 'gordon' ? 'bg-amber-600 text-white font-bold' : 'text-slate-500'
+                      } ${isLocked ? 'cursor-not-allowed opacity-60' : ''}`}
+                    >
+                      Gordon
+                    </button>
+                    <button
+                      onClick={() => !isLocked && setTerminalMethod('exit_multiple')}
+                      disabled={isLocked}
+                      className={`px-2 py-0.5 rounded font-medium transition-colors ${
+                        terminalMethod === 'exit_multiple' ? 'bg-amber-600 text-white font-bold' : 'text-slate-500'
+                      } ${isLocked ? 'cursor-not-allowed opacity-60' : ''}`}
+                    >
+                      Multiple
+                    </button>
+                  </div>
+                </div>
+
+                {terminalMethod === 'gordon' ? (
+                  /* Gordon Growth Rate g */
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-slate-600 dark:text-slate-400">
+                        Pertumbuhan Abadi (Terminal Growth / g):
+                      </span>
+                      <span className="font-mono font-bold text-amber-700 dark:text-amber-300">
+                        {longTermGrowthRateG}%
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="1.0"
+                      max="4.0"
+                      step="0.1"
+                      value={longTermGrowthRateG}
+                      disabled={isLocked}
+                      onChange={(e) => setLongTermGrowthRateG(Number(e.target.value))}
+                      className="w-full accent-amber-600 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    />
+                    <div className="flex justify-between text-[10px] text-slate-400">
+                      <span>1.0% (Konservatif)</span>
+                      <span>2.5% (Inflasi BI)</span>
+                      <span>4.0% (&le; PDB Riil)</span>
+                    </div>
+                  </div>
+                ) : (
+                  /* Exit Multiple */
+                  <div className="space-y-1.5">
+                    <div className="flex justify-between text-xs">
+                      <span className="text-slate-600 dark:text-slate-400">
+                        Exit Multiple EV/EBITDA:
+                      </span>
+                      <span className="font-mono font-bold text-amber-700 dark:text-amber-300">
+                        {exitMultipleEVtoEBITDA}x
+                      </span>
+                    </div>
+                    <input
+                      type="range"
+                      min="4.0"
+                      max="12.0"
+                      step="0.5"
+                      value={exitMultipleEVtoEBITDA}
+                      disabled={isLocked}
+                      onChange={(e) => setExitMultipleEVtoEBITDA(Number(e.target.value))}
+                      className="w-full accent-amber-600 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    />
+                    <div className="flex justify-between text-[10px] text-slate-400">
+                      <span>4.0x</span>
+                      <span>7.5x (Industri Sejenis)</span>
+                      <span>12.0x</span>
+                    </div>
+                  </div>
+                )}
+
+                {/* Lembar Saham & Nominal */}
+                <div className="grid grid-cols-2 gap-2 pt-1 border-t border-slate-100 dark:border-slate-800 text-[11px]">
+                  <div>
+                    <label className="text-slate-500 block mb-0.5">Jumlah Lembar Saham:</label>
+                    <input
+                      type="number"
+                      step="any"
+                      min="1"
+                      value={totalShares || ''}
+                      disabled={isLocked}
+                      onChange={(e) => setTotalShares(e.target.value === '' ? 0 : Math.max(1, Number(e.target.value)))}
+                      className="w-full px-2 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-mono disabled:opacity-50 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                  <div>
+                    <label className="text-slate-500 block mb-0.5">Nilai Nominal (Par Value):</label>
+                    <input
+                      type="number"
+                      step="any"
+                      min="1"
+                      value={parValue || ''}
+                      disabled={isLocked}
+                      onChange={(e) => setParValue(e.target.value === '' ? 0 : Math.max(1, Number(e.target.value)))}
+                      className="w-full px-2 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-mono disabled:opacity-50 disabled:cursor-not-allowed"
+                    />
+                  </div>
+                </div>
+
+                {/* Non Operating Assets */}
+                <div className="space-y-1">
+                  <label className="text-[11px] text-slate-500 block">Aset Non-Operasional / Kas Berlebih (Rp):</label>
+                  <input
+                    type="number"
+                    step="1000000000"
+                    value={nonOperatingAssets}
+                    disabled={isLocked}
+                    onChange={(e) => setNonOperatingAssets(Number(e.target.value))}
+                    className="w-full px-2 py-1 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-md font-mono text-xs disabled:opacity-50 disabled:cursor-not-allowed"
+                    placeholder="Rp 0"
+                  />
+                </div>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* 4. Scenario Switcher & Method Selector Toolbar */}
+      <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 bg-white dark:bg-slate-900 p-4 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs">
+        {/* Method Toggle: FCFF vs FCFE */}
+        <div className="flex items-center gap-2">
+          <span className="text-xs text-slate-500 font-medium">Pendekatan Valuasi:</span>
+          <button
+            onClick={() => setActiveMethod('FCFF')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+              activeMethod === 'FCFF'
+                ? 'bg-indigo-600 text-white shadow-2xs'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
+            }`}
+          >
+            <span>FCFF (Firm / Enterprise)</span>
+            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-indigo-500/20 text-white font-mono">
+              WACC
+            </span>
+          </button>
+          <button
+            onClick={() => setActiveMethod('FCFE')}
+            className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors flex items-center gap-1.5 ${
+              activeMethod === 'FCFE'
+                ? 'bg-teal-600 text-white shadow-2xs'
+                : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
+            }`}
+          >
+            <span>FCFE (Equity Direct)</span>
+            <span className="text-[10px] px-1.5 py-0.2 rounded-full bg-teal-500/20 text-white font-mono">
+              Ke
+            </span>
+          </button>
+        </div>
+
+        {/* Skenario Proyeksi */}
+        <div className="flex items-center gap-1.5">
+          <span className="text-xs text-slate-500 font-medium mr-1">Skenario:</span>
+          {(['Base Case', 'Optimistis', 'Pesimistis'] as const).map((sc) => (
+            <button
+              key={sc}
+              onClick={() => setActiveScenario(sc)}
+              className={`px-3 py-1.5 rounded-lg text-xs font-semibold transition-colors ${
+                activeScenario === sc
+                  ? sc === 'Base Case'
+                    ? 'bg-indigo-600 text-white shadow-2xs'
+                    : sc === 'Optimistis'
+                    ? 'bg-emerald-600 text-white shadow-2xs'
+                    : 'bg-amber-600 text-white shadow-2xs'
+                  : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              {sc}
+            </button>
+          ))}
+        </div>
+      </div>
+
+      {/* 5. Matrix Table: Proyeksi Arus Kas Bebas (FCFF & FCFE) 5 Tahun */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm overflow-hidden">
+        <div className="px-5 py-4 border-b border-slate-200 dark:border-slate-800 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Calendar className="w-4 h-4 text-indigo-600" />
+              <span>Tabel Proyeksi Arus Kas Bebas & Nilai Kini (Present Value) 5 Tahun</span>
+            </h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Skenario: <strong className="text-slate-800 dark:text-slate-200">{activeScenario}</strong> · Terhubung langsung dengan Proforma Laba Rugi & Neraca
+            </p>
+          </div>
+          <div className="flex items-center gap-3">
+            <span className="text-xs font-mono font-medium text-slate-600 dark:text-slate-400">
+              Diskonto: {activeValuation.discountRateLabel}
+            </span>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table className="w-full text-xs text-left">
+            <thead className="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-300 uppercase tracking-wider font-semibold border-b border-slate-200 dark:border-slate-800">
+              <tr>
+                <th className="py-3 px-4 w-72">Komponen Arus Kas Bebas</th>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <th key={yr.label} className="py-3 px-4 text-right font-mono text-indigo-700 dark:text-indigo-300 font-bold">
+                    <div>{yr.label}</div>
+                    <div className="text-[10px] font-normal text-slate-400">Periode t = {yr.discountPeriod}</div>
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800/60 font-mono">
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                <td className="py-2.5 px-4 font-sans font-medium text-slate-700 dark:text-slate-300">
+                  Pendapatan Usaha (Revenue)
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td key={yr.label} className="py-2.5 px-4 text-right tabular-nums text-slate-800 dark:text-slate-200">
+                    {fmt(yr.revenue)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                <td className="py-2 px-4 font-sans pl-6 text-slate-600 dark:text-slate-400">
+                  Laba Operasional (EBIT)
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td key={yr.label} className="py-2 px-4 text-right tabular-nums text-slate-800 dark:text-slate-200 font-medium">
+                    {fmt(yr.ebit)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                <td className="py-2 px-4 font-sans pl-6 text-slate-500">
+                  Pajak Efektif Operasional (t = {effectiveTaxRate}%)
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td key={yr.label} className="py-2 px-4 text-right tabular-nums text-red-500">
+                    ({fmt(Math.round(yr.ebit * (yr.effectiveTaxRate / 100)))})
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="bg-slate-50/80 dark:bg-slate-800/40 font-bold text-slate-800 dark:text-slate-200">
+                <td className="py-2.5 px-4 font-sans">
+                  NOPAT (Laba Operasi Setelah Pajak)
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td key={yr.label} className="py-2.5 px-4 text-right tabular-nums">
+                    {fmt(yr.nopat)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                <td className="py-2 px-4 font-sans pl-6 text-slate-600 dark:text-slate-400">
+                  Penyusutan & Amortisasi (+)
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td key={yr.label} className="py-2 px-4 text-right tabular-nums text-emerald-600 dark:text-emerald-400 font-medium">
+                    +{fmt(yr.depreciation)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                <td className="py-2 px-4 font-sans pl-6 text-slate-600 dark:text-slate-400">
+                  Belanja Modal (Capex) (-)
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td key={yr.label} className="py-2 px-4 text-right tabular-nums text-red-500 dark:text-red-400">
+                    ({fmt(yr.capex)})
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                <td className="py-2 px-4 font-sans pl-6 text-slate-600 dark:text-slate-400">
+                  <div className="flex items-center gap-1.5 flex-wrap">
+                    <span>Perubahan Modal Kerja Bersih (Δ NWC) (-)</span>
+                    {valuationModel.cashFlowYears.some((y) => y.isNwcSpikeWarning) && (
+                      <span
+                        className="text-[9px] px-1.5 py-0.2 rounded font-semibold bg-teal-100 dark:bg-teal-950 text-teal-700 dark:text-teal-300 border border-teal-200 dark:border-teal-800"
+                        title="Aturan penanganan T0 non-positif dan batas pengaman (guardrail) EBIT aktif guna mencegah distorsi arus kas"
+                      >
+                        NWC Guardrail Aktif
+                      </span>
+                    )}
+                  </div>
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td
+                    key={yr.label}
+                    className={`py-2 px-4 text-right tabular-nums ${
+                      yr.deltaNWC >= 0 ? 'text-red-500' : 'text-emerald-600'
+                    }`}
+                    title={yr.nwcWarningMessage || undefined}
+                  >
+                    <div>{yr.deltaNWC >= 0 ? `(${fmt(yr.deltaNWC)})` : `+${fmt(-yr.deltaNWC)}`}</div>
+                    {yr.deltaNWCMethod === 'incremental' && (
+                      <span className="text-[9px] font-sans font-normal text-teal-600 dark:text-teal-400 block">
+                        Incremental (T0 ≤ 0)
+                      </span>
+                    )}
+                    {yr.deltaNWCMethod === 'guardrail' && (
+                      <span className="text-[9px] font-sans font-normal text-amber-600 dark:text-amber-400 block">
+                        Cap 50% EBIT
+                      </span>
+                    )}
+                  </td>
+                ))}
+              </tr>
+
+              {/* BARIS FCFF UTAMA */}
+              <tr className="bg-indigo-50 dark:bg-indigo-950/40 font-bold text-indigo-900 dark:text-indigo-200 text-xs">
+                <td className="py-3 px-4 font-sans flex items-center justify-between">
+                  <span>FREE CASH FLOW TO FIRM (FCFF)</span>
+                  <span className="text-[10px] font-normal px-1.5 py-0.2 bg-indigo-600 text-white rounded">
+                    Arus Kas Perusahaan
+                  </span>
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td key={yr.label} className="py-3 px-4 text-right tabular-nums text-indigo-800 dark:text-indigo-300 font-extrabold">
+                    {fmt(yr.fcff)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors text-[11px] text-slate-500">
+                <td className="py-2 px-4 font-sans pl-6">
+                  Faktor Diskonto WACC ({valuationModel.waccBreakdown.wacc}%)
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td key={yr.label} className="py-2 px-4 text-right tabular-nums">
+                    {yr.discountFactorWACC.toFixed(4)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="bg-indigo-100/40 dark:bg-indigo-950/20 font-bold text-indigo-900 dark:text-indigo-200">
+                <td className="py-2.5 px-4 font-sans pl-6">
+                  Nilai Kini FCFF (Present Value of FCFF)
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td key={yr.label} className="py-2.5 px-4 text-right tabular-nums">
+                    {fmt(yr.pvFCFF)}
+                  </td>
+                ))}
+              </tr>
+
+              {/* SEPARATOR FCFE */}
+              <tr className="bg-slate-100/70 dark:bg-slate-800/40 font-sans font-bold text-slate-800 dark:text-slate-200">
+                <td colSpan={valuationModel.cashFlowYears.length + 1} className="py-2.5 px-4 text-xs">
+                  PENDEKATAN EKUITAS: FREE CASH FLOW TO EQUITY (FCFE)
+                </td>
+              </tr>
+
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                <td className="py-2 px-4 font-sans pl-6 text-slate-600 dark:text-slate-400">
+                  Laba Bersih Setelah Pajak (Net Income / EAT)
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td key={yr.label} className="py-2 px-4 text-right tabular-nums text-slate-800 dark:text-slate-200">
+                    {fmt(yr.netIncome)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors">
+                <td className="py-2 px-4 font-sans pl-6 text-slate-600 dark:text-slate-400">
+                  Perubahan Bersih Utang Berbunga (Net Borrowing) (±)
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td
+                    key={yr.label}
+                    className={`py-2 px-4 text-right tabular-nums ${
+                      yr.netBorrowing >= 0 ? 'text-emerald-600' : 'text-red-500'
+                    }`}
+                  >
+                    {yr.netBorrowing >= 0 ? `+${fmt(yr.netBorrowing)}` : `(${fmt(-yr.netBorrowing)})`}
+                  </td>
+                ))}
+              </tr>
+
+              {/* BARIS FCFE UTAMA */}
+              <tr className="bg-teal-50 dark:bg-teal-950/40 font-bold text-teal-900 dark:text-teal-200 text-xs">
+                <td className="py-3 px-4 font-sans flex items-center justify-between">
+                  <span>FREE CASH FLOW TO EQUITY (FCFE)</span>
+                  <span className="text-[10px] font-normal px-1.5 py-0.2 bg-teal-600 text-white rounded">
+                    Arus Kas Pemegang Saham
+                  </span>
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td key={yr.label} className="py-3 px-4 text-right tabular-nums text-teal-800 dark:text-teal-300 font-extrabold">
+                    {fmt(yr.fcfe)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/30 transition-colors text-[11px] text-slate-500">
+                <td className="py-2 px-4 font-sans pl-6">
+                  Faktor Diskonto Ke ({valuationModel.waccBreakdown.costOfEquityKe}%)
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td key={yr.label} className="py-2 px-4 text-right tabular-nums">
+                    {yr.discountFactorKe.toFixed(4)}
+                  </td>
+                ))}
+              </tr>
+
+              <tr className="bg-teal-100/40 dark:bg-teal-950/20 font-bold text-teal-900 dark:text-teal-200">
+                <td className="py-2.5 px-4 font-sans pl-6">
+                  Nilai Kini FCFE (Present Value of FCFE)
+                </td>
+                {valuationModel.cashFlowYears.map((yr) => (
+                  <td key={yr.label} className="py-2.5 px-4 text-right tabular-nums">
+                    {fmt(yr.pvFCFE)}
+                  </td>
+                ))}
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* 6. Jembatan Valuasi (Valuation Bridge & Enterprise Value to Equity Value) */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
+        {/* Kolom Kiri: Rekapitulasi DCF & Jembatan Nilai */}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-2xs space-y-4 relative">
+          <div className="flex items-center justify-between pb-3 border-b border-slate-200 dark:border-slate-800">
+            <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <Scale className="w-4 h-4 text-indigo-600" />
+              <span>Jembatan Valuasi DCF: Enterprise Value ke Nilai Ekuitas</span>
+            </h4>
+            <div className="flex items-center gap-2">
+              <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300">
+                Metode: {activeMethod}
+              </span>
+            </div>
+          </div>
+
+          <div className="space-y-2.5 text-xs font-mono">
+            <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
+              <span className="font-sans text-slate-600 dark:text-slate-400">
+                Total PV Arus Kas 5 Tahun (T+1 s.d. T+5):
+              </span>
+              <span className="font-bold text-slate-900 dark:text-slate-100">
+                Rp {fmt(activeValuation.sumPvFCF)}
+              </span>
+            </div>
+
+            {/* Baris Nilai Terminal Nominal dengan Ikon Info Popover */}
+            <div className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-1.5 font-sans text-slate-600 dark:text-slate-400">
+                <span>Nilai Terminal Nominal (Tahun ke-5):</span>
+                <button
+                  type="button"
+                  onClick={() => handleToggleTerminalPopover('nominal')}
+                  onMouseEnter={() => handleMouseEnterTerminalPopover('nominal')}
+                  onMouseLeave={handleMouseLeaveTerminalPopover}
+                  className={`p-1 rounded-full transition-all flex items-center justify-center ${
+                    terminalPopoverType === 'nominal'
+                      ? 'bg-indigo-600 text-white shadow-2xs scale-110'
+                      : 'text-slate-400 hover:text-indigo-600 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 dark:hover:text-indigo-400'
+                  }`}
+                  title="Klik atau arahkan kursor untuk melihat audit trail & formula Nilai Terminal Nominal"
+                  aria-label="Audit Trail Nilai Terminal Nominal"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <span className="text-slate-800 dark:text-slate-200">
+                Rp {fmt(activeValuation.terminalValueNominal)}
+              </span>
+            </div>
+
+            {/* Baris Nilai Kini Nilai Terminal (PV of Terminal Value) dengan Ikon Info Popover */}
+            <div className="flex items-center justify-between py-1.5 border-b border-slate-100 dark:border-slate-800">
+              <div className="flex items-center gap-1.5 font-sans text-slate-600 dark:text-slate-400">
+                <span>Nilai Kini Nilai Terminal (PV of Terminal Value):</span>
+                <button
+                  type="button"
+                  onClick={() => handleToggleTerminalPopover('pv')}
+                  onMouseEnter={() => handleMouseEnterTerminalPopover('pv')}
+                  onMouseLeave={handleMouseLeaveTerminalPopover}
+                  className={`p-1 rounded-full transition-all flex items-center justify-center ${
+                    terminalPopoverType === 'pv'
+                      ? 'bg-emerald-600 text-white shadow-2xs scale-110'
+                      : 'text-slate-400 hover:text-emerald-600 hover:bg-emerald-50 dark:hover:bg-emerald-950/60 dark:hover:text-emerald-400'
+                  }`}
+                  title="Klik atau arahkan kursor untuk melihat audit trail & formula PV of Terminal Value"
+                  aria-label="Audit Trail PV of Terminal Value"
+                >
+                  <HelpCircle className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <span className="font-bold text-emerald-600 dark:text-emerald-400">
+                Rp {fmt(activeValuation.pvTerminalValue)} ({activeValuation.terminalValuePctOfTotal}%)
+              </span>
+            </div>
+
+            {/* POPOVER DETAIL AUDIT TRAIL NILAI TERMINAL (TAILWIND CSS) */}
+            {terminalPopoverType && (
+              <div
+                ref={terminalPopoverRef}
+                onMouseEnter={() => {
+                  if (terminalPopoverTimeoutRef.current) {
+                    clearTimeout(terminalPopoverTimeoutRef.current);
+                    terminalPopoverTimeoutRef.current = null;
+                  }
+                }}
+                onMouseLeave={handleMouseLeaveTerminalPopover}
+                className="absolute z-50 left-2 right-2 sm:left-4 sm:right-4 top-20 bg-white/95 dark:bg-slate-900/95 backdrop-blur-md rounded-2xl border-2 border-indigo-300 dark:border-indigo-700 shadow-2xl p-4 sm:p-5 space-y-3 font-sans text-xs animate-in fade-in zoom-in-95 duration-150"
+              >
+                {/* Header Popover */}
+                <div className="flex items-center justify-between pb-2.5 border-b border-slate-200 dark:border-slate-800">
+                  <div className="flex items-center gap-2">
+                    <div className="p-1.5 rounded-lg bg-indigo-600 text-white shadow-2xs">
+                      <Calculator className="w-4 h-4" />
+                    </div>
+                    <div>
+                      <h5 className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5 flex-wrap">
+                        <span>Audit Trail Formula Nilai Terminal</span>
+                        <span className="px-1.5 py-0.2 rounded text-[10px] font-mono bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300 font-bold">
+                          {terminalMethod === 'gordon' ? 'Gordon Growth Model' : 'Exit Multiple'}
+                        </span>
+                      </h5>
+                      <span className="text-[10px] text-slate-500 dark:text-slate-400 block">
+                        Rincian perhitungan matematis dan audit defensibility (SPI 330 & PMK 172/2023)
+                      </span>
+                    </div>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={handleCloseTerminalPopover}
+                    className="p-1.5 rounded-lg text-slate-400 hover:text-slate-600 dark:hover:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition-colors"
+                    title="Tutup Panel Info"
+                  >
+                    <X className="w-4 h-4" />
+                  </button>
+                </div>
+
+                {/* 4 Langkah Audit Trail */}
+                <div className="space-y-2.5 max-h-[70vh] overflow-y-auto pr-1">
+                  {/* Langkah 1: Basis FCFF/FCFE Akhir Proyeksi */}
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 space-y-1">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-indigo-700 dark:text-indigo-300 uppercase tracking-wider flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.2 rounded bg-indigo-100 dark:bg-indigo-950 text-indigo-800 dark:text-indigo-200 font-mono font-black text-[10px]">Langkah 1</span>
+                        <span>Basis {terminalAuditDetails.cashFlowLabel} Akhir Proyeksi (T+5)</span>
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-mono">Tahun ke-5</span>
+                    </div>
+                    <div className="flex items-baseline justify-between pt-0.5">
+                      <span className="text-slate-600 dark:text-slate-400 text-xs">
+                        Arus Kas Bersih {terminalAuditDetails.cashFlowLabel} Tahun T+5:
+                      </span>
+                      <span className="font-mono font-extrabold text-slate-900 dark:text-slate-100 text-xs">
+                        Rp {new Intl.NumberFormat('id-ID').format(terminalAuditDetails.fcffT5)}
+                      </span>
+                    </div>
+                    <p className="text-[10px] text-slate-400 leading-tight">
+                      Diambil dari baris {terminalAuditDetails.cashFlowLabel} tahun ke-5 (setelah memperhitungkan NOPAT, Depresiasi, Capex, dan modal kerja ΔNWC).
+                    </p>
+                  </div>
+
+                  {/* Langkah 2: Parameter Utama */}
+                  <div className="p-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80 space-y-1.5">
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-teal-700 dark:text-teal-300 uppercase tracking-wider flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.2 rounded bg-teal-100 dark:bg-teal-950 text-teal-800 dark:text-teal-200 font-mono font-black text-[10px]">Langkah 2</span>
+                        <span>Parameter Utama Penilaian</span>
+                      </span>
+                      <span className="text-[10px] text-teal-600 dark:text-teal-400 font-mono font-semibold">Tingkat Diskonto & Pertumbuhan</span>
+                    </div>
+                    <div className="grid grid-cols-2 gap-2 text-xs">
+                      <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80">
+                        <span className="text-slate-500 text-[10px] block">Tingkat Diskonto ({terminalAuditDetails.discountRateName}):</span>
+                        <span className="font-mono font-bold text-slate-900 dark:text-slate-100 text-xs">
+                          {new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(terminalAuditDetails.discountRatePct)}%
+                        </span>
+                      </div>
+                      <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700/80">
+                        <span className="text-slate-500 text-[10px] block">Pertumbuhan Abadi (g):</span>
+                        <span className="font-mono font-bold text-amber-600 dark:text-amber-400 text-xs">
+                          {new Intl.NumberFormat('id-ID', { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(terminalAuditDetails.growthRateG)}%
+                        </span>
+                      </div>
+                    </div>
+                    <div className="flex items-center justify-between text-[10px] text-slate-500 font-mono pt-0.5 px-0.5">
+                      <span>Spread Penyebut ({terminalAuditDetails.discountRateName} - g):</span>
+                      <span className="font-bold text-teal-700 dark:text-teal-300">
+                        {new Intl.NumberFormat('id-ID', { minimumFractionDigits: 2, maximumFractionDigits: 2 }).format(terminalAuditDetails.spreadPct)}% ({new Intl.NumberFormat('id-ID', { minimumFractionDigits: 4, maximumFractionDigits: 4 }).format(terminalAuditDetails.spreadRate)})
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Langkah 3: Gordon Growth Model (TV Nominal) */}
+                  <div className={`p-2.5 rounded-xl border transition-all space-y-1.5 ${
+                    terminalPopoverType === 'nominal'
+                      ? 'bg-indigo-50/80 dark:bg-indigo-950/50 border-indigo-400 dark:border-indigo-600 ring-2 ring-indigo-400/30'
+                      : 'bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80'
+                  }`}>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-indigo-900 dark:text-indigo-200 uppercase tracking-wider flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.2 rounded bg-indigo-600 text-white font-mono font-black text-[10px]">Langkah 3</span>
+                        <span>Gordon Growth Model (Nilai Terminal Nominal)</span>
+                      </span>
+                      {terminalPopoverType === 'nominal' && (
+                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-indigo-600 text-white font-bold">
+                          Fokus Baris Ini
+                        </span>
+                      )}
+                    </div>
+
+                    {terminalMethod === 'gordon' ? (
+                      <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800/80 font-mono text-center text-xs text-slate-800 dark:text-slate-200 space-y-1">
+                        <div className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                          TV₅ = [ {terminalAuditDetails.cashFlowLabel}₅ × (1 + g) ] / ( {terminalAuditDetails.discountRateName} - g )
+                        </div>
+                        <div className="text-[10px] text-slate-500 pt-1 border-t border-slate-100 dark:border-slate-800">
+                          = [ Rp {new Intl.NumberFormat('id-ID').format(terminalAuditDetails.fcffT5)} × (1 + {new Intl.NumberFormat('id-ID', { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(terminalAuditDetails.growthRateG / 100)}) ] / ( {new Intl.NumberFormat('id-ID', { minimumFractionDigits: 4, maximumFractionDigits: 4 }).format(terminalAuditDetails.discountRatePct / 100)} - {new Intl.NumberFormat('id-ID', { minimumFractionDigits: 3, maximumFractionDigits: 3 }).format(terminalAuditDetails.growthRateG / 100)} )
+                        </div>
+                        <div className="text-[10px] text-slate-600 dark:text-slate-400">
+                          = Rp {new Intl.NumberFormat('id-ID').format(terminalAuditDetails.fcffNextYear)} / {new Intl.NumberFormat('id-ID', { minimumFractionDigits: 4, maximumFractionDigits: 4 }).format(terminalAuditDetails.spreadRate)}
+                        </div>
+                      </div>
+                    ) : (
+                      <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-indigo-200 dark:border-indigo-800/80 font-mono text-center text-xs text-slate-800 dark:text-slate-200 space-y-1">
+                        <div className="text-[11px] font-bold text-indigo-700 dark:text-indigo-300">
+                          TV₅ = EBITDA₅ × Multiple
+                        </div>
+                        <div className="text-[10px] text-slate-500 pt-1 border-t border-slate-100 dark:border-slate-800">
+                          = Rp {new Intl.NumberFormat('id-ID').format(terminalAuditDetails.ebitdaT5)} × {exitMultipleEVtoEBITDA}x
+                        </div>
+                      </div>
+                    )}
+
+                    <div className="flex items-baseline justify-between pt-0.5">
+                      <span className="text-slate-600 dark:text-slate-300 text-xs font-semibold">
+                        Hasil Nilai Terminal Nominal:
+                      </span>
+                      <span className="font-mono font-extrabold text-indigo-700 dark:text-indigo-300 text-xs">
+                        Rp {new Intl.NumberFormat('id-ID').format(terminalAuditDetails.terminalValueNominal)}
+                      </span>
+                    </div>
+                  </div>
+
+                  {/* Langkah 4: Present Value / Nilai Kini Nilai Terminal */}
+                  <div className={`p-2.5 rounded-xl border transition-all space-y-1.5 ${
+                    terminalPopoverType === 'pv'
+                      ? 'bg-emerald-50/80 dark:bg-emerald-950/50 border-emerald-400 dark:border-emerald-600 ring-2 ring-emerald-400/30'
+                      : 'bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80'
+                  }`}>
+                    <div className="flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-emerald-900 dark:text-emerald-200 uppercase tracking-wider flex items-center gap-1.5">
+                        <span className="px-1.5 py-0.2 rounded bg-emerald-600 text-white font-mono font-black text-[10px]">Langkah 4</span>
+                        <span>Nilai Kini Terminal (Present Value of Terminal Value)</span>
+                      </span>
+                      {terminalPopoverType === 'pv' && (
+                        <span className="text-[10px] px-1.5 py-0.2 rounded bg-emerald-600 text-white font-bold">
+                          Fokus Baris Ini
+                        </span>
+                      )}
+                    </div>
+                    <div className="p-2 rounded-lg bg-white dark:bg-slate-900 border border-emerald-200 dark:border-emerald-800/80 font-mono text-center text-xs text-slate-800 dark:text-slate-200 space-y-1">
+                      <div className="text-[11px] font-bold text-emerald-700 dark:text-emerald-300">
+                        PV of TV = TV₅ × DF₅ = TV₅ × [ 1 / (1 + {terminalAuditDetails.discountRateName})⁵ ]
+                      </div>
+                      <div className="text-[10px] text-slate-500 pt-1 border-t border-slate-100 dark:border-slate-800">
+                        = Rp {new Intl.NumberFormat('id-ID').format(terminalAuditDetails.terminalValueNominal)} × {terminalAuditDetails.discountFactorTerminal.toFixed(4)}
+                      </div>
+                    </div>
+                    <div className="flex items-baseline justify-between pt-0.5">
+                      <span className="text-slate-600 dark:text-slate-300 text-xs font-semibold">
+                        Hasil PV of Terminal Value:
+                      </span>
+                      <span className="font-mono font-black text-emerald-700 dark:text-emerald-300 text-sm">
+                        Rp {new Intl.NumberFormat('id-ID').format(terminalAuditDetails.pvTerminalValue)}
+                      </span>
+                    </div>
+                    <div className="text-[10px] text-emerald-800 dark:text-emerald-200 flex items-center justify-between font-mono bg-emerald-100/50 dark:bg-emerald-950/40 p-1.5 rounded-lg">
+                      <span>Kontribusi terhadap Nilai Perusahaan (EV):</span>
+                      <span className="font-bold">{terminalAuditDetails.terminalValuePctOfTotal}%</span>
+                    </div>
+                  </div>
+                </div>
+
+                {/* Footer Popover */}
+                <div className="pt-2 border-t border-slate-200 dark:border-slate-800 flex items-center justify-between text-[10px] text-slate-500">
+                  <div className="flex items-center gap-1 text-slate-500">
+                    <ShieldCheck className="w-3.5 h-3.5 text-indigo-600" />
+                    <span>Kepatuhan: SPI 330 & PMK 172/2023</span>
+                  </div>
+                  <span className="text-indigo-600 dark:text-indigo-400 font-semibold">
+                    Dokumen Kertas Kerja Valuasi
+                  </span>
+                </div>
+              </div>
+            )}
+
+            <div className="flex justify-between py-2 bg-indigo-50/50 dark:bg-indigo-950/30 px-3 rounded-lg font-bold text-indigo-900 dark:text-indigo-200">
+              <span className="font-sans">Nilai Perusahaan (Enterprise Value / EV):</span>
+              <span>Rp {fmt(activeValuation.enterpriseValue)}</span>
+            </div>
+
+            {activeMethod === 'FCFF' && (
+              <>
+                <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 pl-3">
+                  <span className="font-sans text-slate-600 dark:text-slate-400">
+                    (+) Kas dan Setara Kas (Posisi Basis T0):
+                  </span>
+                  <span className="text-emerald-600 font-semibold">
+                    +{fmt(activeValuation.cashAndEquivalents)}
+                  </span>
+                </div>
+
+                <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 pl-3">
+                  <span className="font-sans text-slate-600 dark:text-slate-400">
+                    (-) Total Utang Berbunga Bank (Posisi Basis T0):
+                  </span>
+                  <span className="text-red-500 font-semibold">
+                    ({fmt(activeValuation.totalInterestBearingDebt)})
+                  </span>
+                </div>
+              </>
+            )}
+
+            {activeValuation.nonOperatingAssets > 0 && (
+              <div className="flex justify-between py-1.5 border-b border-slate-100 dark:border-slate-800 pl-3">
+                <span className="font-sans text-slate-600 dark:text-slate-400">
+                  (+) Aset Non-Operasional / Kas Berlebih:
+                </span>
+                <span className="text-emerald-600 font-semibold">
+                  +{fmt(activeValuation.nonOperatingAssets)}
+                </span>
+              </div>
+            )}
+
+            <div className="flex justify-between py-2.5 bg-slate-900 text-white dark:bg-slate-950 px-3 rounded-xl font-bold text-sm">
+              <span className="font-sans">NILAI INDIKATIF EKUITAS (EQUITY VALUE):</span>
+              <span className="text-emerald-400">Rp {fmt(activeValuation.indicativeEquityValue)}</span>
+            </div>
+
+            <div className="flex justify-between py-2 border-t border-slate-200 dark:border-slate-800 text-xs">
+              <span className="font-sans text-slate-600 dark:text-slate-400">
+                Jumlah Saham Beredar:
+              </span>
+              <span className="font-bold text-slate-900 dark:text-slate-100">
+                {new Intl.NumberFormat('id-ID').format(activeValuation.totalShares)} Lembar
+              </span>
+            </div>
+
+            <div className="flex justify-between py-2.5 bg-indigo-600 text-white dark:bg-indigo-700 px-3.5 rounded-xl font-bold text-base">
+              <span className="font-sans">NILAI WAJAR PER LEMBAR SAHAM:</span>
+              <span className="font-mono text-emerald-200">
+                Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(activeValuation.valuePerShare)}
+              </span>
+            </div>
+          </div>
+        </div>
+
+        {/* Kolom Kanan: Panel Analisis & Argumen Hasil Penilaian Wajar (Valuation Commentary) */}
+        <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 shadow-2xs flex flex-col justify-between space-y-4">
+          <div className="space-y-4">
+            <div className="flex items-start justify-between gap-3 pb-3 border-b border-slate-200 dark:border-slate-800">
+              <div>
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <ShieldCheck className="w-4 h-4 text-indigo-600 shrink-0" />
+                  <span>Analisis &amp; Argumen Hasil Penilaian Wajar</span>
+                </h4>
+                <p className="text-[11px] text-slate-500 mt-0.5">
+                  Valuation Commentary · Justifikasi Metodologi {activeMethod} &amp; Kepatuhan Regulasi Perpajakan
+                </p>
+              </div>
+              <span className="text-[10px] font-bold px-2.5 py-1 rounded-md bg-indigo-50 dark:bg-indigo-950/70 text-indigo-700 dark:text-indigo-300 border border-indigo-200/80 dark:border-indigo-800 font-mono shrink-0">
+                PMK 79/2023 &amp; PMK 172/2023
+              </span>
+            </div>
+
+            {/* Bagian A: Justifikasi Penggunaan Metode FCFF/FCFE */}
+            <div className="p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200/80 dark:border-slate-700/80 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-indigo-900 dark:text-indigo-200 flex items-center gap-1.5">
+                  <span className="w-5 h-5 rounded-md bg-indigo-600 text-white font-mono text-[10px] font-black flex items-center justify-center shrink-0">
+                    A
+                  </span>
+                  <span>Justifikasi Penggunaan Metode {activeMethod} &amp; Basis Arus Kas (SPT Form 8A)</span>
+                </span>
+                <span className="text-[10px] font-mono text-slate-500 dark:text-slate-400">
+                  SPI 330 · SE-54/PJ/2016
+                </span>
+              </div>
+              <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed text-justify">
+                Penerapan Pendekatan Pendapatan melalui metode{' '}
+                <strong>
+                  {activeMethod === 'FCFF'
+                    ? 'Free Cash Flow to the Firm (FCFF)'
+                    : 'Free Cash Flow to Equity (FCFE)'}
+                </strong>{' '}
+                dipilih karena mampu merefleksikan kapasitas ekonomi riil{' '}
+                <strong>{companyName}</strong> secara komprehensif, khususnya dalam menangkap kontribusi dominan pos{' '}
+                <strong>Pendapatan / (Beban) Lain-lain</strong> yang tercatat konsisten pada{' '}
+                <strong>Transkrip Kutipan Elemen Laporan Keuangan SPT Tahunan Form 8A</strong>{' '}
+                (akumulasi proyeksi 5 tahun sebesar{' '}
+                <span className="font-mono font-semibold text-indigo-700 dark:text-indigo-300">
+                  Rp {fmt(selectedIncomeScenario.total5YearOtherIncome || 0)}
+                </span>
+                ).
+              </p>
+              <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed text-justify">
+                Melalui integrasi pos Pendapatan Lain-lain ke dalam{' '}
+                <strong>Laba Sebelum Pajak (EBT)</strong> serta pengurangan{' '}
+                <strong>PPh Badan ({proformaIncomeResult.driversConfig.corporateTaxRate}%)</strong>{' '}
+                secara proporsional setelah rekonsiliasi fiskal, arus kas bersih yang didiskontokan dengan{' '}
+                <strong>
+                  {activeMethod === 'FCFF' ? 'WACC' : 'Cost of Equity (Ke)'} (
+                  {activeValuation.discountRateApplied.toFixed(2)}%)
+                </strong>{' '}
+                dan tingkat pertumbuhan terminal (<strong>g = {longTermGrowthRateG}%</strong>) menghasilkan{' '}
+                <strong>Nilai Indikatif Ekuitas</strong> sebesar{' '}
+                <span className="font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                  Rp {fmt(activeValuation.indicativeEquityValue)}
+                </span>{' '}
+                yang bebas dari distorsi penghilangan pendapatan non-operasional.
+              </p>
+            </div>
+
+            {/* Bagian B: Kesimpulan Kesesuaian PMK 79/2023 & PMK 172/2023 */}
+            <div className="p-3.5 rounded-xl bg-emerald-50/60 dark:bg-emerald-950/30 border border-emerald-200/80 dark:border-emerald-800/70 space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <span className="text-xs font-bold text-emerald-950 dark:text-emerald-200 flex items-center gap-1.5">
+                  <span className="w-5 h-5 rounded-md bg-emerald-600 text-white font-mono text-[10px] font-black flex items-center justify-center shrink-0">
+                    B
+                  </span>
+                  <span>Kesesuaian Prinsip Kewajaran &amp; Kelaziman Usaha (PKKU)</span>
+                </span>
+                <span className="text-[10px] font-mono font-semibold text-emerald-700 dark:text-emerald-300">
+                  Arm&apos;s Length Principle
+                </span>
+              </div>
+              <p className="text-xs text-slate-700 dark:text-slate-300 leading-relaxed text-justify">
+                Secara yuridis-fiskal, arsitektur pemodelan ini telah memenuhi ketentuan tata cara penilaian untuk tujuan perpajakan berdasarkan{' '}
+                <strong>PMK No. 79 Tahun 2023</strong> serta pedoman penerapan{' '}
+                <em>Arm&apos;s Length Principle</em> (PKKU) pada{' '}
+                <strong>PMK No. 172 Tahun 2023</strong>:
+              </p>
+              <ul className="text-[11px] text-slate-700 dark:text-slate-300 space-y-1 pl-4 list-disc">
+                <li>
+                  <strong>Keterlacakan Bukti Historis (Auditability):</strong> Seluruh parameter proyeksi Laba Rugi dan Neraca diturunkan langsung dari SPT Tahunan PPh Badan Form 8A tanpa mark-up/mark-down artifisial.
+                </li>
+                <li>
+                  <strong>Objektivitas Parameter Pasar:</strong> Tingkat diskonto ({activeValuation.discountRateApplied.toFixed(2)}%) mengacu pada <em>Risk-Free Rate</em> SBN Tenor 10 Tahun, Beta Sektoral Damodaran, serta struktur permodalan yang memenuhi uji kewajaran DER (PMK 169/2015).
+                </li>
+                <li>
+                  <strong>Simpulan Nilai Wajar Saham:</strong> Menghasilkan Nilai Wajar Ekuitas sebelum diskon sebesar{' '}
+                  <strong className="font-mono text-emerald-800 dark:text-emerald-200">
+                    Rp {new Intl.NumberFormat('id-ID', { maximumFractionDigits: 0 }).format(activeValuation.valuePerShare)} / lembar
+                  </strong>{' '}
+                  yang memiliki tingkat pertahanan audit (<em>tax audit defensibility</em>) tinggi.
+                </li>
+              </ul>
+            </div>
+          </div>
+
+          <div className="pt-2 border-t border-slate-100 dark:border-slate-800 flex items-center justify-between text-[11px] text-slate-500">
+            <span className="flex items-center gap-1.5">
+              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+              <span>Terverifikasi selaras SPT Form 8A ({proformaIncomeResult.baseYear})</span>
+            </span>
+            <span className="font-mono font-semibold text-indigo-600 dark:text-indigo-400">
+              Basis: {activeMethod} ({activeScenario})
+            </span>
+          </div>
+        </div>
+      </div>
+
+      {/* 7. Catatan Kepatuhan Pajak & Defensibilitas (Tax Audit Trail) */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xs overflow-hidden">
+        <div
+          onClick={() => setIsAuditTrailExpanded(!isAuditTrailExpanded)}
+          className="p-4 sm:p-5 flex items-center justify-between cursor-pointer hover:bg-slate-50/50 dark:hover:bg-slate-800/40 transition-colors"
+        >
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-emerald-600/10 text-emerald-600 dark:text-emerald-400">
+              <ShieldCheck className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                <span>Dokumentasi Defensibilitas Pajak & Audit Trail Valuasi Saham</span>
+                <span className="text-xs px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 font-mono">
+                  PMK 172/2023 · SPI 330 · PMK 169/2015
+                </span>
+              </h3>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Kertas kerja justifikasi kewajaran komersial dan kelaziman usaha (arm's length principle) untuk pengujian otoritas perpajakan.
+              </p>
+            </div>
+          </div>
+          <div className="p-1 rounded-lg text-slate-400 hover:text-slate-600">
+            {isAuditTrailExpanded ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+          </div>
+        </div>
+
+        {isAuditTrailExpanded && (
+          <div className="p-5 border-t border-slate-200 dark:border-slate-800 bg-slate-50/40 dark:bg-slate-950/30 space-y-5">
+            {/* Checklist Arm's Length Parameters */}
+            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
+              {valuationModel.taxAuditTrail.armLengthChecklist.map((item, idx) => (
+                <div
+                  key={idx}
+                  className="p-3.5 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 shadow-2xs space-y-1.5"
+                >
+                  <div className="flex items-center justify-between">
+                    <span className="text-[11px] font-bold text-slate-700 dark:text-slate-300 truncate">
+                      {item.parameter}
+                    </span>
+                    <span className="inline-flex items-center gap-1 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Wajar & Sah
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between text-xs">
+                    <span className="text-slate-500 text-[11px]">Nilai Digunakan:</span>
+                    <span className="font-mono font-bold text-indigo-700 dark:text-indigo-300">
+                      {item.nilaiTerpilih}
+                    </span>
+                  </div>
+                  <div className="flex items-baseline justify-between text-xs">
+                    <span className="text-slate-500 text-[11px]">Rentang Pasar:</span>
+                    <span className="font-mono text-slate-600 dark:text-slate-400 text-[11px]">
+                      {item.rentangWajarBenchmark}
+                    </span>
+                  </div>
+                  <p className="text-[11px] text-slate-500 pt-1 border-t border-slate-100 dark:border-slate-800">
+                    {item.catatanFiskal}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            {/* Narasi Teknis Defensibilitas */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
+              <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="flex items-center gap-2 font-bold text-indigo-800 dark:text-indigo-300">
+                  <TrendingUp className="w-4 h-4 text-indigo-600" />
+                  <span>1. Justifikasi Objektif Tingkat Diskonto (WACC / CAPM)</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {valuationModel.taxAuditTrail.justifikasiDiscountRate}
+                </p>
+              </div>
+
+              <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="flex items-center gap-2 font-bold text-amber-800 dark:text-amber-300">
+                  <Sparkles className="w-4 h-4 text-amber-600" />
+                  <span>2. Asas Kehati-hatian Nilai Terminal (Terminal Growth / g)</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {valuationModel.taxAuditTrail.justifikasiTerminalGrowth}
+                </p>
+              </div>
+
+              <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="flex items-center gap-2 font-bold text-teal-800 dark:text-teal-300">
+                  <ShieldCheck className="w-4 h-4 text-teal-600" />
+                  <span>3. Defensibilitas Transfer Pricing (PMK 172/2023 Bab III & Pasal 18 UU PPh)</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {valuationModel.taxAuditTrail.defensibilitasTransferPricing}
+                </p>
+              </div>
+
+              <div className="p-4 bg-white dark:bg-slate-900 rounded-xl border border-slate-200 dark:border-slate-800 space-y-2">
+                <div className="flex items-center gap-2 font-bold text-emerald-800 dark:text-emerald-300">
+                  <CheckCircle2 className="w-4 h-4 text-emerald-600" />
+                  <span>4. Kesimpulan Kepatuhan Penilaian Bisnis (SPI 330)</span>
+                </div>
+                <p className="text-slate-600 dark:text-slate-300 leading-relaxed">
+                  {valuationModel.taxAuditTrail.kesimpulanValuasiPajak}
+                </p>
+              </div>
+            </div>
+
+            {/* Rujukan Peraturan */}
+            <div className="p-3 bg-slate-100 dark:bg-slate-800/80 rounded-xl text-xs space-y-1">
+              <span className="font-bold text-slate-700 dark:text-slate-300 block">
+                Rujukan Peraturan Perpajakan & Standar Penilaian Resmi:
+              </span>
+              <ul className="list-disc list-inside text-slate-500 dark:text-slate-400 space-y-0.5 text-[11px]">
+                {valuationModel.taxAuditTrail.dasarHukum.map((item, i) => (
+                  <li key={i}>{item}</li>
+                ))}
+              </ul>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

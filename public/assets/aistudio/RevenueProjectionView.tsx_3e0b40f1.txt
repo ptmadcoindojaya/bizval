@@ -1,0 +1,1928 @@
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { ComputedNeracaYear } from '../types/financial';
+import {
+  HistoricalGrowthMethod,
+  RevenueDriverConfig,
+  RevenueProjectionResult,
+  ScenarioPresetType,
+} from '../types/projection';
+import {
+  POPULAR_SECTORS,
+  getSectorGrowthFromSeki,
+  calculateHistoricalRevenueMetrics,
+  calculateRevenueProjections,
+  generateProjectionMarkdownTable,
+  generateProjectionTSV,
+} from '../utils/revenueProjection';
+import { formatCurrency, formatPercent } from '../utils/financialCalculations';
+import { exportHtmlTableToExcel, sanitizeFilename } from '../utils/exportToExcel';
+import {
+  TrendingUp,
+  Sliders,
+  ShieldCheck,
+  Scale,
+  Copy,
+  Check,
+  Sparkles,
+  BarChart3,
+  RefreshCw,
+  Info,
+  BookOpen,
+  ArrowUpRight,
+  ArrowDownRight,
+  HelpCircle,
+  FileSpreadsheet,
+  CheckCircle2,
+  Calendar,
+  Layers,
+  ChevronDown,
+  ChevronUp,
+  ShieldAlert,
+} from 'lucide-react';
+import {
+  getDamodaranIndustries,
+  getDamodaranBeta,
+  calculateDamodaranIndustrySpread,
+  DAMODARAN_YEARS,
+} from '../utils/damodaranData';
+import { TaxpayerProfile } from '../types/taxpayer';
+
+interface RevenueProjectionViewProps {
+  yearsData: ComputedNeracaYear[];
+  companyName?: string;
+  displayUnit?: 'full' | 'thousands' | 'millions' | 'billions';
+  initialSectorId?: number;
+  baseYear?: number;
+  isLocked?: boolean;
+  externalDrivers?: RevenueDriverConfig;
+  hydrationKey?: number;
+  onProjectionResultChange?: (result: RevenueProjectionResult) => void;
+  onNavigateToAssetValuation?: () => void;
+  taxpayer?: TaxpayerProfile;
+}
+
+export const RevenueProjectionView: React.FC<RevenueProjectionViewProps> = ({
+  yearsData,
+  companyName = 'Wajib Pajak',
+  taxpayer,
+  displayUnit = 'full',
+  initialSectorId,
+  baseYear,
+  isLocked = false,
+  externalDrivers,
+  hydrationKey = 0,
+  onProjectionResultChange,
+  onNavigateToAssetValuation,
+}) => {
+  // 1. Hitung baseline metrik historis
+  const historicalMetrics = useMemo(() => {
+    return calculateHistoricalRevenueMetrics(yearsData);
+  }, [yearsData]);
+
+  const isPassiveEntity = Boolean(
+    historicalMetrics.isPassiveEntity || historicalMetrics.baseRevenue <= 0
+  );
+
+  // Sektor default: gunakan externalDrivers?.selectedSectorId atau initialSectorId jika ada, atau Industri Pengolahan (No 15)
+  const defaultSector = useMemo(() => {
+    const targetNo = externalDrivers?.selectedSectorId ?? initialSectorId;
+    if (targetNo) {
+      const found = POPULAR_SECTORS.find((s) => s.no === targetNo);
+      if (found) return found;
+    }
+    return POPULAR_SECTORS[1] || POPULAR_SECTORS[0];
+  }, [externalDrivers?.selectedSectorId, initialSectorId]);
+
+  // State Penggerak Utama (Revenue Drivers)
+  const [method, setMethod] = useState<HistoricalGrowthMethod>(
+    externalDrivers?.method ?? 'industry_blend'
+  );
+  const [selectedPreset, setSelectedPreset] = useState<ScenarioPresetType>(
+    externalDrivers?.selectedPreset ?? 'moderat'
+  );
+  const [selectedSectorId, setSelectedSectorId] = useState<number>(
+    externalDrivers?.selectedSectorId ?? defaultSector.no
+  );
+  const [inflationRate, setInflationRate] = useState<number>(
+    externalDrivers?.inflationRate ?? 2.5
+  ); // Sasaran BI 2.5%
+  const [industryPremium, setIndustryPremium] = useState<number>(
+    externalDrivers?.industryPremiumDiscount ?? 0.0
+  ); // % premium/discount
+  const [optimisticSpread, setOptimisticSpread] = useState<number>(
+    externalDrivers?.optimisticSpread ?? 2.5
+  ); // +2.5%
+  const [pessimisticSpread, setPessimisticSpread] = useState<number>(
+    externalDrivers?.pessimisticSpread ?? 2.5
+  ); // -2.5%
+  const [meanReversion, setMeanReversion] = useState<boolean>(
+    externalDrivers?.meanReversion ?? true
+  );
+  const [terminalGrowthTarget, setTerminalGrowthTarget] = useState<number>(
+    externalDrivers?.terminalGrowthTarget ?? 5.5
+  );
+
+  // Pertumbuhan Base Case 5 Tahun (T+1 .. T+5)
+  const [baseGrowthRates, setBaseGrowthRates] = useState<number[]>(
+    externalDrivers?.growthRatesBase && externalDrivers.growthRatesBase.length === 5
+      ? [...externalDrivers.growthRatesBase]
+      : [7.5, 7.0, 6.5, 6.0, 5.5]
+  );
+
+  // Selected Active Scenario tab for visual highlight
+  const [activeScenarioTab, setActiveScenarioTab] = useState<
+    'all' | 'base' | 'optimistic' | 'pessimistic'
+  >(externalDrivers?.activeScenarioTab ?? 'all');
+
+  const lastHydrationKeyRef = useRef<number>(hydrationKey);
+  const lastTaxpayerIdRef = useRef<string | undefined>(taxpayer?.id);
+  const hasInitializedRef = useRef<boolean>(Boolean(externalDrivers));
+
+  // Copy status
+  const [copiedType, setCopiedType] = useState<string | null>(null);
+
+  // Accordion status
+  const [isDriversExpanded, setIsDriversExpanded] = useState<boolean>(true);
+  const [isAuditTrailExpanded, setIsAuditTrailExpanded] = useState<boolean>(true);
+
+  // Damodaran Calibration State for Industry Premium/Discount
+  const damodaranIndustries = useMemo(() => getDamodaranIndustries(), []);
+  const [damodaranIndustry, setDamodaranIndustry] = useState<string>('Chemical (Basic)');
+  const defaultDamodaranYear = useMemo(() => {
+    return baseYear && baseYear >= 2017 && baseYear <= 2024 ? baseYear : 2024;
+  }, [baseYear]);
+  const [damodaranYear, setDamodaranYear] = useState<number>(defaultDamodaranYear);
+  const [damodaranModel, setDamodaranModel] = useState<'rating' | 'cds'>('rating');
+  const [isDamodaranPanelOpen, setIsDamodaranPanelOpen] = useState<boolean>(false);
+  const [damodaranApplied, setDamodaranApplied] = useState<boolean>(false);
+
+  // Kalkulasi rekomendasi spread risiko industri berbasis Damodaran
+  const damodaranSpreadInfo = useMemo(() => {
+    return calculateDamodaranIndustrySpread(damodaranIndustry, damodaranYear, damodaranModel);
+  }, [damodaranIndustry, damodaranYear, damodaranModel]);
+
+  const damodaranBetaItem = useMemo(() => {
+    return getDamodaranBeta(damodaranIndustry, damodaranYear);
+  }, [damodaranIndustry, damodaranYear]);
+
+  // Dapatkan info sektor aktif
+  const currentSector = useMemo(() => {
+    const found = POPULAR_SECTORS.find((s) => s.no === selectedSectorId);
+    if (found) return found;
+    const fromSeki = getSectorGrowthFromSeki(selectedSectorId, baseYear || 2024);
+    return {
+      no: selectedSectorId,
+      nameId: `Sektor ID #${selectedSectorId}`,
+      nominalGrowth2024: fromSeki.yoy2024,
+      cagr2020_2024: fromSeki.cagr5Yr,
+    };
+  }, [selectedSectorId, baseYear]);
+
+  // Auto-kalkulasi laju pertumbuhan awal ketika metode / sektor berubah secara interaktif
+  const handleRecalibrateGrowth = (
+    newMethod: HistoricalGrowthMethod,
+    sectorNominalGrowth: number,
+    premium: number,
+    histCAGR: number,
+    useMeanRev: boolean = meanReversion,
+    targetTerm: number = terminalGrowthTarget
+  ) => {
+    if (isLocked) return;
+    if (isPassiveEntity) {
+      setBaseGrowthRates([0, 0, 0, 0, 0]);
+      setOptimisticSpread(0);
+      setPessimisticSpread(0);
+      return;
+    }
+    let initialGrowth = 7.0;
+
+    if (newMethod === 'industry_blend') {
+      // 40% historis + 60% sektor industri + premium
+      const baseline = histCAGR > 0 ? histCAGR * 0.4 + sectorNominalGrowth * 0.6 : sectorNominalGrowth;
+      initialGrowth = baseline + premium;
+    } else if (newMethod === 'cagr_3yr') {
+      initialGrowth = historicalMetrics.cagr3Yr + premium;
+    } else if (newMethod === 'latest_yoy') {
+      initialGrowth = historicalMetrics.latestYoY + premium;
+    } else {
+      initialGrowth = historicalMetrics.cagrAll + premium;
+    }
+
+    // Clamp nilai wajar 2.0% s.d. 25.0%
+    initialGrowth = Math.max(2.0, Math.min(25.0, initialGrowth));
+
+    if (useMeanRev) {
+      // Melandai menuju laju jangka panjang (~5.5% atau sesuai opsi penilai)
+      const step = (initialGrowth - targetTerm) / 4;
+      setBaseGrowthRates([
+        Number(initialGrowth.toFixed(2)),
+        Number((initialGrowth - step * 1).toFixed(2)),
+        Number((initialGrowth - step * 2).toFixed(2)),
+        Number((initialGrowth - step * 3).toFixed(2)),
+        Number(targetTerm.toFixed(2)),
+      ]);
+    } else {
+      setBaseGrowthRates([
+        Number(initialGrowth.toFixed(2)),
+        Number(initialGrowth.toFixed(2)),
+        Number(initialGrowth.toFixed(2)),
+        Number(initialGrowth.toFixed(2)),
+        Number(initialGrowth.toFixed(2)),
+      ]);
+    }
+  };
+
+  // Hidrasi penuh state dari file JSON yang di-load (tanpa di-reset oleh auto-recalibrate)
+  useEffect(() => {
+    if (hydrationKey !== lastHydrationKeyRef.current && externalDrivers) {
+      lastHydrationKeyRef.current = hydrationKey;
+      lastTaxpayerIdRef.current = taxpayer?.id;
+      hasInitializedRef.current = true;
+
+      if (externalDrivers.method) setMethod(externalDrivers.method);
+      setSelectedPreset(externalDrivers.selectedPreset || 'custom');
+      if (externalDrivers.activeScenarioTab) {
+        setActiveScenarioTab(externalDrivers.activeScenarioTab);
+      }
+      if (externalDrivers.selectedSectorId !== undefined) {
+        setSelectedSectorId(externalDrivers.selectedSectorId);
+      }
+      if (externalDrivers.inflationRate !== undefined) {
+        setInflationRate(externalDrivers.inflationRate);
+      }
+      if (externalDrivers.industryPremiumDiscount !== undefined) {
+        setIndustryPremium(externalDrivers.industryPremiumDiscount);
+      }
+      if (externalDrivers.optimisticSpread !== undefined) {
+        setOptimisticSpread(externalDrivers.optimisticSpread);
+      }
+      if (externalDrivers.pessimisticSpread !== undefined) {
+        setPessimisticSpread(externalDrivers.pessimisticSpread);
+      }
+      if (externalDrivers.meanReversion !== undefined) {
+        setMeanReversion(externalDrivers.meanReversion);
+      }
+      if (externalDrivers.terminalGrowthTarget !== undefined) {
+        setTerminalGrowthTarget(externalDrivers.terminalGrowthTarget);
+      }
+      if (
+        Array.isArray(externalDrivers.growthRatesBase) &&
+        externalDrivers.growthRatesBase.length === 5
+      ) {
+        setBaseGrowthRates([...externalDrivers.growthRatesBase]);
+      }
+    }
+  }, [hydrationKey, externalDrivers, taxpayer?.id]);
+
+  // Kalibrasi awal hanya sekali saat pertama kali buka (jika belum ada externalDrivers dari JSON)
+  // atau saat berganti Wajib Pajak secara manual di Dashboard
+  useEffect(() => {
+    const isTaxpayerSwitch =
+      taxpayer?.id !== lastTaxpayerIdRef.current &&
+      hydrationKey === lastHydrationKeyRef.current;
+
+    if (!hasInitializedRef.current || isTaxpayerSwitch) {
+      hasInitializedRef.current = true;
+      lastTaxpayerIdRef.current = taxpayer?.id;
+
+      if (isTaxpayerSwitch && externalDrivers) {
+        // Jika WP yang dipilih memiliki externalDrivers tersimpan, gunakan nilai tersebut
+        if (externalDrivers.method) setMethod(externalDrivers.method);
+        setSelectedPreset(externalDrivers.selectedPreset || 'moderat');
+        if (externalDrivers.selectedSectorId !== undefined) {
+          setSelectedSectorId(externalDrivers.selectedSectorId);
+        }
+        if (externalDrivers.inflationRate !== undefined) {
+          setInflationRate(externalDrivers.inflationRate);
+        }
+        if (externalDrivers.industryPremiumDiscount !== undefined) {
+          setIndustryPremium(externalDrivers.industryPremiumDiscount);
+        }
+        if (externalDrivers.optimisticSpread !== undefined) {
+          setOptimisticSpread(externalDrivers.optimisticSpread);
+        }
+        if (externalDrivers.pessimisticSpread !== undefined) {
+          setPessimisticSpread(externalDrivers.pessimisticSpread);
+        }
+        if (externalDrivers.meanReversion !== undefined) {
+          setMeanReversion(externalDrivers.meanReversion);
+        }
+        if (externalDrivers.terminalGrowthTarget !== undefined) {
+          setTerminalGrowthTarget(externalDrivers.terminalGrowthTarget);
+        }
+        if (
+          Array.isArray(externalDrivers.growthRatesBase) &&
+          externalDrivers.growthRatesBase.length === 5
+        ) {
+          setBaseGrowthRates([...externalDrivers.growthRatesBase]);
+        }
+        return;
+      }
+
+      const targetSecId = initialSectorId || defaultSector.no;
+      const secObj =
+        POPULAR_SECTORS.find((s) => s.no === targetSecId) || currentSector;
+      if (initialSectorId && initialSectorId !== selectedSectorId) {
+        setSelectedSectorId(initialSectorId);
+      }
+      if (!isLocked) {
+        handleRecalibrateGrowth(
+          method,
+          secObj.nominalGrowth2024,
+          industryPremium,
+          historicalMetrics.cagr3Yr,
+          meanReversion,
+          terminalGrowthTarget
+        );
+      }
+    }
+  }, [taxpayer?.id, hydrationKey]);
+
+  // Susun konfigurasi Driver (termasuk seluruh parameter untuk serialisasi JSON)
+  const driverConfig: RevenueDriverConfig = useMemo(() => {
+    const activeBaseRates = isPassiveEntity ? [0, 0, 0, 0, 0] : baseGrowthRates;
+    const growthRatesOpt = isPassiveEntity
+      ? [0, 0, 0, 0, 0]
+      : activeBaseRates.map((r) => Number((r + optimisticSpread).toFixed(2)));
+    const growthRatesPess = isPassiveEntity
+      ? [0, 0, 0, 0, 0]
+      : activeBaseRates.map((r) =>
+          Math.max(0.5, Number((r - Math.abs(pessimisticSpread)).toFixed(2)))
+        );
+
+    return {
+      baseYear: historicalMetrics.baseYear,
+      baseRevenue: historicalMetrics.baseRevenue,
+      method,
+      selectedPreset,
+      activeScenarioTab,
+      selectedSectorId,
+      selectedSectorName: currentSector.nameId,
+      historicalCAGR: historicalMetrics.cagr3Yr,
+      sectorGrowthRate: currentSector.nominalGrowth2024,
+      inflationRate,
+      industryPremiumDiscount: isPassiveEntity ? 0 : industryPremium,
+      growthRatesBase: activeBaseRates,
+      growthRatesOptimistic: growthRatesOpt,
+      growthRatesPessimistic: growthRatesPess,
+      optimisticSpread: isPassiveEntity ? 0 : optimisticSpread,
+      pessimisticSpread: isPassiveEntity ? 0 : pessimisticSpread,
+      meanReversion,
+      terminalGrowthTarget,
+    };
+  }, [
+    isPassiveEntity,
+    historicalMetrics,
+    method,
+    selectedPreset,
+    activeScenarioTab,
+    selectedSectorId,
+    currentSector,
+    inflationRate,
+    industryPremium,
+    baseGrowthRates,
+    optimisticSpread,
+    pessimisticSpread,
+    meanReversion,
+    terminalGrowthTarget,
+  ]);
+
+  // Hitung hasil proyeksi lengkap
+  const projectionResult: RevenueProjectionResult = useMemo(() => {
+    return calculateRevenueProjections(
+      driverConfig,
+      historicalMetrics.historicalYears,
+      companyName
+    );
+  }, [driverConfig, historicalMetrics, companyName]);
+
+  const onProjectionResultChangeRef = useRef(onProjectionResultChange);
+  onProjectionResultChangeRef.current = onProjectionResultChange;
+
+  // Berikan pembaruan hasil proyeksi ke komponen induk (App.tsx)
+  useEffect(() => {
+    if (onProjectionResultChangeRef.current) {
+      onProjectionResultChangeRef.current(projectionResult);
+    }
+  }, [projectionResult]);
+
+  // Handler update tarif tahun individual
+  const handleUpdateYearGrowth = (index: number, val: number) => {
+    if (isLocked) return;
+    setSelectedPreset('custom');
+    const updated = [...baseGrowthRates];
+    updated[index] = val;
+    setBaseGrowthRates(updated);
+  };
+
+  // Helper Preset
+  const applyPreset = (preset: 'konservatif' | 'moderat' | 'ekspansif') => {
+    if (isLocked) return;
+    setSelectedPreset(preset);
+    if (preset === 'konservatif') {
+      setIndustryPremium(-1.5);
+      setOptimisticSpread(2.0);
+      setPessimisticSpread(3.0);
+      setBaseGrowthRates([5.5, 5.2, 5.0, 4.8, 4.5]);
+    } else if (preset === 'moderat') {
+      setMethod('industry_blend');
+      setIndustryPremium(0.0);
+      setOptimisticSpread(2.5);
+      setPessimisticSpread(2.5);
+      handleRecalibrateGrowth(
+        'industry_blend',
+        currentSector.nominalGrowth2024,
+        0.0,
+        historicalMetrics.cagr3Yr,
+        meanReversion,
+        terminalGrowthTarget
+      );
+    } else {
+      setIndustryPremium(2.0);
+      setOptimisticSpread(3.5);
+      setPessimisticSpread(2.0);
+      setBaseGrowthRates([9.5, 9.0, 8.2, 7.5, 6.8]);
+    }
+  };
+
+  // Copy handlers
+  const handleCopyMarkdown = () => {
+    const md = generateProjectionMarkdownTable(projectionResult);
+    navigator.clipboard.writeText(md);
+    setCopiedType('md');
+    setTimeout(() => setCopiedType(null), 2500);
+  };
+
+  const handleCopyTSV = () => {
+    const tsv = generateProjectionTSV(projectionResult);
+    navigator.clipboard.writeText(tsv);
+    setCopiedType('tsv');
+    setTimeout(() => setCopiedType(null), 2500);
+  };
+
+  const handleCopyAuditNarrative = () => {
+    const { taxAuditTrail } = projectionResult;
+    const text = `CATATAN DASAR ARGUMENTASI & DEFENSIBILITAS PAJAK (TAX AUDIT TRAIL)
+ENTITAS: ${companyName}
+PERIODE PROYEKSI: ${projectionResult.baseYear + 1} s.d. ${projectionResult.baseYear + 5}
+
+1. DASAR HUKUM & STANDAR PENILAIAN
+Standar Penilaian:
+${taxAuditTrail.dasarHukum.standarPenilaian.map((s) => '- ' + s).join('\n')}
+Regulasi Perpajakan:
+${taxAuditTrail.dasarHukum.regulasiPajak.map((r) => '- ' + r).join('\n')}
+
+2. RINGKASAN EKSEKUTIF
+${taxAuditTrail.ringkasanEksekutif}
+
+3. JUSTIFIKASI TEKNIS ASUMSI PENGGERAK UTAMA
+${taxAuditTrail.justifikasiTeknisPenggerak}
+
+4. ANALISIS KAPASITAS OPERASIONAL & UJI SILANG NERACA
+${taxAuditTrail.analisisKapasitasOperasional}
+
+5. KORELASI MAKROEKONOMI & SEKTORAL
+${taxAuditTrail.korelasiMakroekonomiDanSektor}
+
+6. ANALISIS RENTANG KEWAJARAN (ARM'S LENGTH RANGE)
+${taxAuditTrail.analisisRentangKewajaran}
+
+7. KESIMPULAN DEFENSIBILITAS
+${taxAuditTrail.kesimpulanDefensibilitas}
+`;
+    navigator.clipboard.writeText(text);
+    setCopiedType('narrative');
+    setTimeout(() => setCopiedType(null), 2500);
+  };
+
+  // Format Helper
+  const fmtCurrency = (val: number) => formatCurrency(val, displayUnit);
+  const fmtPct = (val: number) => formatPercent(val);
+
+  // SVG Chart Calculations for Trajectory
+  const chartPoints = useMemo(() => {
+    const baseRev = projectionResult.baseRevenue;
+    const allRevs = [
+      ...projectionResult.historicalYears.map((h) => h.revenue),
+      ...projectionResult.projectionRows.map((r) => r.optimistic.revenue),
+    ];
+    const maxVal = Math.max(...allRevs, 1);
+    const minVal = Math.min(...allRevs.filter((v) => v > 0), baseRev * 0.7);
+
+    // Padding & dimensions
+    const width = 800;
+    const height = 240;
+    const padX = 60;
+    const padY = 30;
+
+    const scaleY = (v: number) => {
+      const clamped = Math.max(minVal * 0.9, Math.min(maxVal * 1.05, v));
+      return height - padY - ((clamped - minVal * 0.9) / ((maxVal * 1.05) - minVal * 0.9)) * (height - 2 * padY);
+    };
+
+    // Timeline: Historical Years (up to last 3) + T0 + 5 Projections
+    const histSlice = projectionResult.historicalYears.slice(-3);
+    const totalPoints = histSlice.length + 5;
+    const stepX = (width - 2 * padX) / Math.max(1, totalPoints - 1);
+
+    interface ChartPoint {
+      label: string;
+      x: number;
+      y: number;
+      val: number;
+      isProj: boolean;
+      yearNumber?: number;
+      growth?: number;
+    }
+
+    const histCoords: ChartPoint[] = histSlice.map((h, i) => ({
+      label: String(h.year),
+      yearNumber: h.year,
+      x: padX + i * stepX,
+      y: scaleY(h.revenue),
+      val: h.revenue,
+      isProj: false,
+    }));
+
+    const baseT0Coord: ChartPoint = histCoords[histCoords.length - 1] || {
+      label: String(projectionResult.baseYear),
+      yearNumber: projectionResult.baseYear,
+      x: padX,
+      y: scaleY(baseRev),
+      val: baseRev,
+      isProj: false,
+    };
+
+    const startIndex = histSlice.length;
+
+    const baseCoords = [
+      baseT0Coord,
+      ...projectionResult.projectionRows.map((r, i) => ({
+        label: `T+${r.yearIndex}`,
+        yearNumber: r.yearNumber,
+        x: padX + (startIndex + i) * stepX,
+        y: scaleY(r.baseCase.revenue),
+        val: r.baseCase.revenue,
+        growth: r.baseCase.growthPct,
+        isProj: true,
+      })),
+    ];
+
+    const optCoords = [
+      baseT0Coord,
+      ...projectionResult.projectionRows.map((r, i) => ({
+        label: `T+${r.yearIndex}`,
+        yearNumber: r.yearNumber,
+        x: padX + (startIndex + i) * stepX,
+        y: scaleY(r.optimistic.revenue),
+        val: r.optimistic.revenue,
+        growth: r.optimistic.growthPct,
+        isProj: true,
+      })),
+    ];
+
+    const pessCoords = [
+      baseT0Coord,
+      ...projectionResult.projectionRows.map((r, i) => ({
+        label: `T+${r.yearIndex}`,
+        yearNumber: r.yearNumber,
+        x: padX + (startIndex + i) * stepX,
+        y: scaleY(r.pessimistic.revenue),
+        val: r.pessimistic.revenue,
+        growth: r.pessimistic.growthPct,
+        isProj: true,
+      })),
+    ];
+
+    return {
+      width,
+      height,
+      histCoords,
+      baseCoords,
+      optCoords,
+      pessCoords,
+    };
+  }, [projectionResult]);
+
+  return (
+    <div className="space-y-6">
+      {/* Banner Deteksi Otomatis Perusahaan Pasif / Holding / Non-Operasional */}
+      {isPassiveEntity && (
+        <div className="p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border-2 border-amber-300 dark:border-amber-700/80 shadow-xs flex flex-col md:flex-row md:items-center justify-between gap-4">
+          <div className="flex items-start gap-3">
+            <div className="p-2 rounded-xl bg-amber-500/20 text-amber-700 dark:text-amber-300 shrink-0 mt-0.5">
+              <ShieldAlert className="w-5 h-5" />
+            </div>
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 flex-wrap">
+                <span className="px-2 py-0.5 rounded-md bg-amber-600 text-white font-bold text-[10px] uppercase font-mono tracking-wider">
+                  Perusahaan Pasif / Holding / Non-Operasional
+                </span>
+                <span className="text-xs font-mono text-amber-800 dark:text-amber-300">
+                  · Rata-rata Penjualan Bersih 3 Tahun = Rp 0
+                </span>
+              </div>
+              <p className="text-xs sm:text-sm font-semibold text-amber-950 dark:text-amber-100 leading-relaxed">
+                Deteksi Otomatis: Wajib Pajak tercatat tidak memiliki penjualan operasional (Penjualan = 0). Disarankan menggunakan Pendekatan Berbasis Aset (Net Asset Value) atau menyesuaikan proyeksi pendapatan pasif.
+              </p>
+              <p className="text-[11px] text-amber-800 dark:text-amber-300">
+                Pertumbuhan <em>top-line</em> penjualan komersial dikunci pada <strong>0% (Rp 0)</strong> untuk mencegah distorsi angka fiktif. Anda dapat mengisi proyeksi <strong>Pendapatan Bunga / Finansial</strong> pada modul Proforma Laba Rugi atau langsung beralih ke <strong>Pendekatan Aset (Adjusted Net Asset Method)</strong>.
+              </p>
+            </div>
+          </div>
+          {onNavigateToAssetValuation && (
+            <button
+              type="button"
+              onClick={onNavigateToAssetValuation}
+              className="px-4 py-2.5 rounded-xl bg-amber-600 hover:bg-amber-700 text-white font-bold text-xs shadow-xs transition-all flex items-center justify-center gap-2 shrink-0 cursor-pointer"
+            >
+              <Scale className="w-4 h-4" />
+              <span>Buka Pendekatan Aset (NAV)</span>
+            </button>
+          )}
+        </div>
+      )}
+
+      {/* Top Banner / Hero Card */}
+      <div className="relative overflow-hidden bg-gradient-to-br from-slate-900 via-slate-800 to-emerald-950 rounded-2xl p-6 text-white shadow-xl border border-emerald-800/40">
+        <div className="absolute top-0 right-0 -mr-16 -mt-16 w-80 h-80 rounded-full bg-emerald-500/10 blur-3xl pointer-events-none" />
+        <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-6">
+          <div className="space-y-2 max-w-3xl">
+            <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/20 border border-emerald-400/30 text-emerald-300 text-xs font-semibold uppercase tracking-wider">
+              <ShieldCheck className="w-3.5 h-3.5" />
+              <span>Standar Penilaian Bisnis SPI 330 & PMK 172/2023 (PKKU)</span>
+            </div>
+            <h2 className="text-2xl md:text-3xl font-extrabold tracking-tight">
+              Modul Proyeksi Pendapatan & Asumsi Penggerak Utama
+            </h2>
+            <p className="text-slate-300 text-sm leading-relaxed">
+              Penetapan estimasi pendapatan horison 5 tahun (T+1 s.d. T+5) berbasis penyelarasan tren historis (Laporan Laba Rugi SPT 1771 Lampiran 8A-6) dengan kinerja sektoral PDB (SEKI BI Tabel VII.1 / VII.2) serta pengujian defensibilitas kewajaran perpajakan (Arm's Length Principle).
+            </p>
+          </div>
+
+          {/* Quick Actions */}
+          <div className="flex flex-wrap md:flex-col items-stretch gap-2 shrink-0">
+            <button
+              onClick={handleCopyMarkdown}
+              className="px-3.5 py-2 rounded-xl bg-white/10 hover:bg-white/20 border border-white/20 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-all shadow-xs"
+              title="Salin tabel proyeksi dalam format Markdown"
+            >
+              {copiedType === 'md' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedType === 'md' ? 'Tersalin ke Clipboard' : 'Salin Tabel Markdown'}</span>
+            </button>
+            <button
+              onClick={handleCopyTSV}
+              className="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-500 text-xs font-semibold text-white flex items-center justify-center gap-2 transition-all shadow-xs"
+              title="Salin matrix tab-separated values untuk Excel"
+            >
+              {copiedType === 'tsv' ? <Check className="w-3.5 h-3.5 text-white" /> : <FileSpreadsheet className="w-3.5 h-3.5" />}
+              <span>{copiedType === 'tsv' ? 'Matrix Tersalin!' : 'Salin Matrix ke Excel'}</span>
+            </button>
+            <button
+              onClick={handleCopyAuditNarrative}
+              className="px-3.5 py-2 rounded-xl bg-slate-800 hover:bg-slate-700 border border-slate-600 text-xs font-medium text-slate-200 flex items-center justify-center gap-2 transition-all"
+              title="Salin narasi formal tax audit trail"
+            >
+              {copiedType === 'narrative' ? <Check className="w-3.5 h-3.5 text-emerald-400" /> : <BookOpen className="w-3.5 h-3.5" />}
+              <span>{copiedType === 'narrative' ? 'Narasi Tersalin!' : 'Salin Tax Audit Trail'}</span>
+            </button>
+          </div>
+        </div>
+      </div>
+
+      {/* KPI Highlight Strip: 4 Metric Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        {/* Card 1: Basis Pendapatan T0 */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Basis Pendapatan (T0 - {projectionResult.baseYear})</span>
+            <span className="p-1 rounded bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-400 font-mono">T0</span>
+          </div>
+          <div className="text-xl font-bold text-slate-900 dark:text-slate-100">
+            {fmtCurrency(projectionResult.baseRevenue)}
+          </div>
+          <div className="text-[11px] text-slate-500 flex items-center gap-1">
+            <span>CAGR Historis 3-Thn:</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-300">
+              {historicalMetrics.cagr3Yr >= 0 ? `+${historicalMetrics.cagr3Yr}%` : `${historicalMetrics.cagr3Yr}%`}
+            </span>
+          </div>
+        </div>
+
+        {/* Card 2: Proyeksi T+1 Base Case */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Proyeksi T+1 ({projectionResult.projectionRows[0]?.yearNumber})</span>
+            <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold text-[10px]">
+              Base Case
+            </span>
+          </div>
+          <div className="text-xl font-bold text-emerald-600 dark:text-emerald-400">
+            {fmtCurrency(projectionResult.projectionRows[0]?.baseCase.revenue || 0)}
+          </div>
+          <div className="text-[11px] text-slate-500 flex items-center gap-1">
+            <span className="text-emerald-600 font-medium">
+              +{projectionResult.projectionRows[0]?.baseCase.growthPct.toFixed(2)}% YoY
+            </span>
+            <span>(Δ {fmtCurrency(projectionResult.projectionRows[0]?.baseCase.deltaNominal || 0)})</span>
+          </div>
+        </div>
+
+        {/* Card 3: Proyeksi T+5 Base Case */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-1">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>Proyeksi T+5 ({projectionResult.projectionRows[4]?.yearNumber})</span>
+            <span className="px-1.5 py-0.5 rounded bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 font-bold text-[10px]">
+              Terminal Proj.
+            </span>
+          </div>
+          <div className="text-xl font-bold text-slate-900 dark:text-slate-100">
+            {fmtCurrency(projectionResult.projectionRows[4]?.baseCase.revenue || 0)}
+          </div>
+          <div className="text-[11px] text-slate-500 flex items-center gap-1">
+            <span>Akumulasi 5-Thn:</span>
+            <span className="font-semibold text-slate-700 dark:text-slate-300">
+              {fmtCurrency(projectionResult.totalRevenue5Year.baseCase)}
+            </span>
+          </div>
+        </div>
+
+        {/* Card 4: 5-Year CAGR Comparison */}
+        <div className="bg-white dark:bg-slate-900 rounded-xl p-4 border border-slate-200 dark:border-slate-800 shadow-xs space-y-2">
+          <div className="flex items-center justify-between text-xs text-slate-500">
+            <span>CAGR Proyeksi 5 Tahun</span>
+            <span className="text-[10px] text-slate-400">T0 → T+5</span>
+          </div>
+          <div className="grid grid-cols-3 gap-1 text-center">
+            <div className="p-1 rounded bg-rose-50 dark:bg-rose-950/40 border border-rose-200 dark:border-rose-900">
+              <span className="block text-[9px] text-rose-700 dark:text-rose-400 font-medium">Pesimistis</span>
+              <span className="text-xs font-bold text-rose-700 dark:text-rose-300">
+                {projectionResult.cagr5Year.pessimistic.toFixed(1)}%
+              </span>
+            </div>
+            <div className="p-1 rounded bg-emerald-50 dark:bg-emerald-950/40 border border-emerald-300 dark:border-emerald-800 ring-1 ring-emerald-500">
+              <span className="block text-[9px] text-emerald-700 dark:text-emerald-400 font-bold">Base Case</span>
+              <span className="text-xs font-extrabold text-emerald-700 dark:text-emerald-300">
+                {projectionResult.cagr5Year.baseCase.toFixed(1)}%
+              </span>
+            </div>
+            <div className="p-1 rounded bg-blue-50 dark:bg-blue-950/40 border border-blue-200 dark:border-blue-900">
+              <span className="block text-[9px] text-blue-700 dark:text-blue-400 font-medium">Optimistis</span>
+              <span className="text-xs font-bold text-blue-700 dark:text-blue-300">
+                {projectionResult.cagr5Year.optimistic.toFixed(1)}%
+              </span>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      {/* Bagian 1: Metodologi Penggerak Pendapatan (Revenue Drivers & Calibration Panel) */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div
+          onClick={() => setIsDriversExpanded(!isDriversExpanded)}
+          className="p-5 flex items-center justify-between cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors border-b border-slate-100 dark:border-slate-800"
+        >
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300">
+              <Sliders className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                1. Metodologi Penggerak Pendapatan (Revenue Driver Calibration)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Pendekatan Pertumbuhan Historis + Penyelarasan Industri SEKI & Ekspektasi Inflasi BI
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="text-xs text-emerald-600 dark:text-emerald-400 font-medium ml-1">
+              {isDriversExpanded ? 'Sembunyikan' : 'Buka Parameter'}
+            </span>
+            {isDriversExpanded ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+          </div>
+        </div>
+
+        {isDriversExpanded && (
+          <div className="p-5 space-y-6">
+            {/* Quick Presets Strip */}
+            <div className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-xl bg-slate-50 dark:bg-slate-800/50 border border-slate-200 dark:border-slate-700">
+              <div className="flex items-center gap-2 text-xs font-semibold text-slate-700 dark:text-slate-300">
+                <Sparkles className="w-4 h-4 text-amber-500" />
+                <span>Preset Skenario Cepat:</span>
+              </div>
+              <div className="flex items-center gap-2 flex-wrap">
+                <button
+                  onClick={() => applyPreset('konservatif')}
+                  className={`px-3 py-1.5 rounded-lg text-xs transition-colors border ${
+                    selectedPreset === 'konservatif'
+                      ? 'font-bold bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  Konservatif (4.5% - 5.5%)
+                </button>
+                <button
+                  onClick={() => applyPreset('moderat')}
+                  className={`px-3 py-1.5 rounded-lg text-xs transition-colors border ${
+                    selectedPreset === 'moderat'
+                      ? 'font-bold bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  Moderat / Standar Industri (Sesuai SEKI)
+                </button>
+                <button
+                  onClick={() => applyPreset('ekspansif')}
+                  className={`px-3 py-1.5 rounded-lg text-xs transition-colors border ${
+                    selectedPreset === 'ekspansif'
+                      ? 'font-bold bg-emerald-600 text-white border-emerald-600 shadow-xs'
+                      : 'font-medium bg-white dark:bg-slate-800 text-slate-700 dark:text-slate-300 hover:border-slate-400 border-slate-200 dark:border-slate-700'
+                  }`}
+                >
+                  Ekspansif (7.0% - 9.5%)
+                </button>
+                {selectedPreset === 'custom' && (
+                  <span className="px-2.5 py-1 rounded-lg text-[11px] font-bold bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-700">
+                    Kustom Penilai
+                  </span>
+                )}
+              </div>
+            </div>
+
+            {/* Form Controls Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-5">
+              {/* Parameter 1: Metode Penggerak */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                  <span>Pendekatan Penggerak Dasar</span>
+                  <span className="text-[10px] text-slate-400">Metodologi SPI</span>
+                </label>
+                <select
+                  value={method}
+                  onChange={(e) => {
+                    const nextMethod = e.target.value as HistoricalGrowthMethod;
+                    setMethod(nextMethod);
+                    setSelectedPreset('custom');
+                    handleRecalibrateGrowth(
+                      nextMethod,
+                      currentSector.nominalGrowth2024,
+                      industryPremium,
+                      historicalMetrics.cagr3Yr,
+                      meanReversion,
+                      terminalGrowthTarget
+                    );
+                  }}
+                  className="w-full text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 font-medium"
+                >
+                  <option value="industry_blend">Penyelarasan Historis + Industri (Rekomendasi)</option>
+                  <option value="cagr_3yr">CAGR Historis 3 Tahun Terakhir ({historicalMetrics.cagr3Yr}%)</option>
+                  <option value="cagr_all">CAGR Historis Seluruh Tahun ({historicalMetrics.cagrAll}%)</option>
+                  <option value="latest_yoy">Pertumbuhan YoY Tahun Terakhir ({historicalMetrics.latestYoY}%)</option>
+                </select>
+                <p className="text-[11px] text-slate-500">
+                  Menggabungkan lintasan tren intern entitas dengan daya dukung makro industri terkait.
+                </p>
+              </div>
+
+              {/* Parameter 2: Sektor Industri Acuan SEKI */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                  <span>Sektor Acuan PDB (SEKI VII.1)</span>
+                  <span className="text-[10px] text-emerald-600 font-mono">
+                    YoY: +{currentSector.nominalGrowth2024}%
+                  </span>
+                </label>
+                <select
+                  value={selectedSectorId}
+                  onChange={(e) => {
+                    const nextId = Number(e.target.value);
+                    setSelectedSectorId(nextId);
+                    const nextSec =
+                      POPULAR_SECTORS.find((s) => s.no === nextId) || currentSector;
+                    handleRecalibrateGrowth(
+                      method,
+                      nextSec.nominalGrowth2024,
+                      industryPremium,
+                      historicalMetrics.cagr3Yr,
+                      meanReversion,
+                      terminalGrowthTarget
+                    );
+                  }}
+                  className="w-full text-xs rounded-xl border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800 px-3 py-2 text-slate-900 dark:text-slate-100 focus:outline-hidden focus:ring-2 focus:ring-emerald-500 font-medium truncate"
+                >
+                  {POPULAR_SECTORS.map((s) => (
+                    <option key={s.no} value={s.no}>
+                      {s.nameId} ({s.nominalGrowth2024}% YoY)
+                    </option>
+                  ))}
+                </select>
+                <p className="text-[11px] text-slate-500">
+                  Data empiris Bank Indonesia: Tabel VII.1 PDB Menurut Lapangan Usaha (Harga Berlaku).
+                </p>
+              </div>
+
+              {/* Parameter 3: Premium / Diskon Industri */}
+              <div className="space-y-2">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                  <span>Premium / (Diskon) Industri:</span>
+                  <span className={`font-mono text-xs font-bold ${industryPremium >= 0 ? 'text-emerald-600' : 'text-rose-600'}`}>
+                    {industryPremium > 0 ? `+${industryPremium.toFixed(1)}%` : `${industryPremium.toFixed(1)}%`}
+                  </span>
+                </label>
+                <div className="flex items-center gap-3">
+                  <input
+                    type="range"
+                    min="-4.0"
+                    max="5.0"
+                    step="0.5"
+                    value={industryPremium}
+                    onChange={(e) => {
+                      const nextPrem = parseFloat(e.target.value);
+                      setIndustryPremium(nextPrem);
+                      setSelectedPreset('custom');
+                      handleRecalibrateGrowth(
+                        method,
+                        currentSector.nominalGrowth2024,
+                        nextPrem,
+                        historicalMetrics.cagr3Yr,
+                        meanReversion,
+                        terminalGrowthTarget
+                      );
+                    }}
+                    className="w-full accent-emerald-600 h-1.5 bg-slate-200 dark:bg-slate-700 rounded-lg cursor-pointer"
+                  />
+                  <input
+                    type="number"
+                    step="0.1"
+                    value={industryPremium}
+                    onChange={(e) => {
+                      const nextPrem = parseFloat(e.target.value) || 0;
+                      setIndustryPremium(nextPrem);
+                      setSelectedPreset('custom');
+                      handleRecalibrateGrowth(
+                        method,
+                        currentSector.nominalGrowth2024,
+                        nextPrem,
+                        historicalMetrics.cagr3Yr,
+                        meanReversion,
+                        terminalGrowthTarget
+                      );
+                    }}
+                    className="w-16 px-2 py-1 text-xs border border-slate-200 dark:border-slate-700 rounded-lg bg-white dark:bg-slate-800 text-center font-mono font-bold"
+                  />
+                </div>
+                <div className="flex items-center justify-between pt-0.5">
+                  <p className="text-[11px] text-slate-500">
+                    Penyesuaian keunggulan kompetitif atau tekanan operasional entitas terhadap rata-rata industri.
+                  </p>
+                  <button
+                    type="button"
+                    onClick={() => setIsDamodaranPanelOpen(!isDamodaranPanelOpen)}
+                    className="inline-flex items-center gap-1 text-[11px] font-bold text-emerald-700 dark:text-emerald-400 hover:text-emerald-800 dark:hover:text-emerald-300 transition-colors shrink-0 ml-2"
+                  >
+                    <ShieldAlert className="w-3.5 h-3.5" />
+                    <span>{isDamodaranPanelOpen ? 'Tutup Panel Damodaran' : 'Rujukan Damodaran'}</span>
+                    {isDamodaranPanelOpen ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
+                  </button>
+                </div>
+
+                {/* Sub-panel Integrasi Damodaran Beta & ERP */}
+                {isDamodaranPanelOpen && (
+                  <div className="mt-2.5 p-3.5 rounded-xl bg-gradient-to-br from-emerald-50/90 via-slate-50 to-teal-50/90 dark:from-emerald-950/40 dark:via-slate-900/60 dark:to-teal-950/40 border border-emerald-300/80 dark:border-emerald-700/60 shadow-xs space-y-3 animate-fadeIn">
+                    <div className="flex items-center justify-between border-b border-emerald-200 dark:border-emerald-800/60 pb-2">
+                      <div className="flex items-center gap-2">
+                        <span className="p-1 rounded bg-emerald-600 text-white">
+                          <ShieldAlert className="w-3.5 h-3.5" />
+                        </span>
+                        <div>
+                          <h5 className="text-xs font-bold text-slate-900 dark:text-slate-100">
+                            Kalibrasi Berbasis Damodaran Beta &amp; ERP
+                          </h5>
+                          <span className="text-[10px] text-slate-500">
+                            Benchmark Global Prof. Aswath Damodaran (NYU Stern)
+                          </span>
+                        </div>
+                      </div>
+                      <span className="text-[10px] font-bold px-2 py-0.5 rounded bg-emerald-200/80 dark:bg-emerald-900/50 text-emerald-900 dark:text-emerald-200 border border-emerald-300 dark:border-emerald-700">
+                        Indonesia ERP {damodaranSpreadInfo.erp.toFixed(2)}%
+                      </span>
+                    </div>
+
+                    {/* Dropdowns */}
+                    <div className="grid grid-cols-1 sm:grid-cols-3 gap-2 text-xs">
+                      <div className="sm:col-span-2 space-y-1">
+                        <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                          Sektor Industri Damodaran:
+                        </label>
+                        <select
+                          value={damodaranIndustry}
+                          onChange={(e) => setDamodaranIndustry(e.target.value)}
+                          className="w-full text-xs py-1.5 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
+                        >
+                          {damodaranIndustries.map((ind) => (
+                            <option key={ind} value={ind}>
+                              {ind}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+
+                      <div className="space-y-1">
+                        <label className="text-[11px] font-medium text-slate-600 dark:text-slate-400">
+                          Tahun Acuan:
+                        </label>
+                        <select
+                          value={damodaranYear}
+                          onChange={(e) => setDamodaranYear(parseInt(e.target.value, 10))}
+                          className="w-full text-xs py-1.5 px-2.5 rounded-lg border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 text-slate-900 dark:text-slate-100 font-semibold focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
+                        >
+                          {DAMODARAN_YEARS.slice().reverse().map((y) => (
+                            <option key={y} value={y}>
+                              {y}
+                            </option>
+                          ))}
+                        </select>
+                      </div>
+                    </div>
+
+                    {/* Metric Cards Row */}
+                    <div className="grid grid-cols-3 gap-2 text-center">
+                      <div className="p-2 rounded-lg bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
+                        <span className="block text-[10px] text-slate-500">Unlevered Beta</span>
+                        <span className="text-xs font-extrabold font-mono text-emerald-700 dark:text-emerald-300">
+                          {damodaranSpreadInfo.unleveredBeta.toFixed(2)}
+                        </span>
+                        <span className="block text-[9px] text-slate-400">Corr. Cash</span>
+                      </div>
+
+                      <div className="p-2 rounded-lg bg-white/80 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700">
+                        <span className="block text-[10px] text-slate-500">Raw Beta &amp; D/E</span>
+                        <span className="text-xs font-bold font-mono text-slate-800 dark:text-slate-200">
+                          {damodaranBetaItem?.beta.toFixed(2) || '-'}
+                        </span>
+                        <span className="block text-[9px] text-slate-400">
+                          D/E: {damodaranBetaItem?.deRatio.toFixed(1) || '0'}%
+                        </span>
+                      </div>
+
+                      <div className="p-2 rounded-lg bg-emerald-100/60 dark:bg-emerald-950/60 border border-emerald-300 dark:border-emerald-700">
+                        <span className="block text-[10px] text-emerald-800 dark:text-emerald-300 font-semibold">
+                          Rekomendasi Spread
+                        </span>
+                        <span className="text-xs font-black font-mono text-emerald-900 dark:text-emerald-200">
+                          {damodaranSpreadInfo.recommendedSpread > 0 ? `+${damodaranSpreadInfo.recommendedSpread}%` : `${damodaranSpreadInfo.recommendedSpread}%`}
+                        </span>
+                        <span className="block text-[9px] text-emerald-700 dark:text-emerald-400">
+                          Penyesuaian Wajar
+                        </span>
+                      </div>
+                    </div>
+
+                    {/* Description note */}
+                    <p className="text-[11px] text-slate-600 dark:text-slate-300 leading-relaxed bg-white/50 dark:bg-slate-800/50 p-2 rounded-lg border border-slate-200/60 dark:border-slate-700/60">
+                      💡 {damodaranSpreadInfo.description}
+                    </p>
+
+                    {/* Apply Button */}
+                    <button
+                      type="button"
+                      onClick={() => {
+                        const nextPrem = damodaranSpreadInfo.recommendedSpread;
+                        setIndustryPremium(nextPrem);
+                        setSelectedPreset('custom');
+                        handleRecalibrateGrowth(
+                          method,
+                          currentSector.nominalGrowth2024,
+                          nextPrem,
+                          historicalMetrics.cagr3Yr,
+                          meanReversion,
+                          terminalGrowthTarget
+                        );
+                        setDamodaranApplied(true);
+                        setTimeout(() => setDamodaranApplied(false), 2500);
+                      }}
+                      className="w-full py-2 px-3 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold text-xs transition-all shadow-xs flex items-center justify-center gap-1.5 active:scale-99"
+                    >
+                      {damodaranApplied ? (
+                        <>
+                          <CheckCircle2 className="w-4 h-4 text-emerald-200" />
+                          <span>Telah Diterapkan ke Premium Industri ({industryPremium > 0 ? `+${industryPremium}%` : `${industryPremium}%`})!</span>
+                        </>
+                      ) : (
+                        <>
+                          <Sparkles className="w-4 h-4 text-amber-300" />
+                          <span>
+                            Terapkan Rekomendasi Damodaran ({damodaranSpreadInfo.recommendedSpread > 0 ? `+${damodaranSpreadInfo.recommendedSpread}%` : `${damodaranSpreadInfo.recommendedSpread}%`}) ke Parameter
+                          </span>
+                        </>
+                      )}
+                    </button>
+                  </div>
+                )}
+              </div>
+
+              {/* Parameter 4: Sasaran Inflasi BI */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                  <span>Asumsi Inflasi Jangka Menengah (BI)</span>
+                  <span className="text-[10px] text-slate-400">Target 2,5% ± 1%</span>
+                </label>
+                <div className="flex items-center gap-2">
+                  <input
+                    type="number"
+                    step="0.1"
+                    min="1.0"
+                    max="10.0"
+                    value={inflationRate}
+                    onChange={(e) => {
+                      const val = parseFloat(e.target.value);
+                      setInflationRate(Number.isNaN(val) ? 0 : val);
+                    }}
+                    className="w-full px-3 py-2 text-xs border border-slate-200 dark:border-slate-700 rounded-xl bg-white dark:bg-slate-800 font-mono font-medium"
+                  />
+                  <span className="text-xs text-slate-500 font-mono">% p.a.</span>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Komponen penyesuaian harga (price-inflation pass-through) wajar tanpa distorsi spekulatif.
+                </p>
+              </div>
+
+              {/* Parameter 5: Spread Skenario (Optimistis & Pesimistis) */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                  <span>Rentang Spread Skenario (± %)</span>
+                  <span className="text-[10px] text-slate-400">Interquartile Range</span>
+                </label>
+                <div className="grid grid-cols-2 gap-2">
+                  <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 p-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <span className="text-[10px] text-blue-600 font-semibold">Upside:</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0.0"
+                      max="15.0"
+                      value={optimisticSpread}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        setOptimisticSpread(Number.isNaN(val) ? 0 : val);
+                      }}
+                      className="w-full text-xs bg-transparent text-right font-mono focus:outline-hidden"
+                    />
+                    <span className="text-[10px] text-slate-400">%</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 bg-slate-50 dark:bg-slate-800 p-1.5 rounded-xl border border-slate-200 dark:border-slate-700">
+                    <span className="text-[10px] text-rose-600 font-semibold">Downside:</span>
+                    <input
+                      type="number"
+                      step="0.5"
+                      min="0.0"
+                      max="15.0"
+                      value={pessimisticSpread}
+                      onChange={(e) => {
+                        const val = parseFloat(e.target.value);
+                        setPessimisticSpread(Number.isNaN(val) ? 0 : val);
+                      }}
+                      className="w-full text-xs bg-transparent text-right font-mono focus:outline-hidden"
+                    />
+                    <span className="text-[10px] text-slate-400">%</span>
+                  </div>
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Sensitivitas batas atas dan batas bawah untuk keperluan analisis rentang wajar (arm's length range).
+                </p>
+              </div>
+
+              {/* Parameter 6: Konvergensi Jangka Panjang (Mean Reversion) */}
+              <div className="space-y-1.5">
+                <label className="text-xs font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                  <span>Konvergensi Pertumbuhan (Mean Reversion)</span>
+                  <span className="text-[10px] text-slate-400">Prinsip SPI 330</span>
+                </label>
+                <div className="flex items-center justify-between gap-2 p-2 rounded-xl bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700">
+                  <div className="flex items-center gap-1.5">
+                    <span className="text-xs text-slate-700 dark:text-slate-300 font-medium">
+                      Melandai ke Laju Jangka Panjang:
+                    </span>
+                    <input
+                      type="number"
+                      step="0.1"
+                      value={terminalGrowthTarget}
+                      disabled={!meanReversion || isLocked}
+                      onChange={(e) => {
+                        const nextTarget = parseFloat(e.target.value) || 5.5;
+                        setTerminalGrowthTarget(nextTarget);
+                        setSelectedPreset('custom');
+                        handleRecalibrateGrowth(
+                          method,
+                          currentSector.nominalGrowth2024,
+                          industryPremium,
+                          historicalMetrics.cagr3Yr,
+                          meanReversion,
+                          nextTarget
+                        );
+                      }}
+                      className="w-14 px-1.5 py-0.5 text-xs font-mono font-bold text-right rounded border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 text-emerald-600"
+                    />
+                    <span className="text-[11px] text-slate-500 font-mono">%</span>
+                  </div>
+                  <input
+                    type="checkbox"
+                    checked={meanReversion}
+                    onChange={(e) => {
+                      const nextRev = e.target.checked;
+                      setMeanReversion(nextRev);
+                      handleRecalibrateGrowth(
+                        method,
+                        currentSector.nominalGrowth2024,
+                        industryPremium,
+                        historicalMetrics.cagr3Yr,
+                        nextRev,
+                        terminalGrowthTarget
+                      );
+                    }}
+                    className="w-4 h-4 accent-emerald-600 rounded cursor-pointer"
+                  />
+                </div>
+                <p className="text-[11px] text-slate-500">
+                  Menghindari anomali pertumbuhan konstan tak terhingga (infinite high growth trap).
+                </p>
+              </div>
+            </div>
+
+            {/* Dynamic Year-by-Year Growth Calibration Inputs */}
+            <div className="border-t border-slate-200 dark:border-slate-800 pt-5 space-y-3">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+                <h4 className="text-xs font-bold text-slate-800 dark:text-slate-200 uppercase tracking-wider flex items-center gap-1.5">
+                  <Calendar className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Kalibrasi Laju Pertumbuhan Tahunan Base Case (T+1 s.d. T+5)</span>
+                </h4>
+                <button
+                  onClick={() =>
+                    handleRecalibrateGrowth(
+                      method,
+                      currentSector.nominalGrowth2024,
+                      industryPremium,
+                      historicalMetrics.cagr3Yr,
+                      meanReversion,
+                      terminalGrowthTarget
+                    )
+                  }
+                  className="text-xs text-emerald-600 hover:text-emerald-700 flex items-center gap-1 font-semibold"
+                >
+                  <RefreshCw className="w-3 h-3" />
+                  <span>Rekalibrasi Otomatis dari Model</span>
+                </button>
+              </div>
+
+              <div className="grid grid-cols-2 sm:grid-cols-5 gap-3">
+                {projectionResult.projectionRows.map((row, idx) => (
+                  <div
+                    key={row.yearIndex}
+                    className="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-200 dark:border-slate-700 space-y-1.5"
+                  >
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-slate-700 dark:text-slate-300">
+                        {row.label}
+                      </span>
+                      <span className="text-[10px] text-slate-400 font-mono">T+{row.yearIndex}</span>
+                    </div>
+                    <div className="flex items-center gap-1">
+                      <input
+                        type="number"
+                        step="0.1"
+                        value={baseGrowthRates[idx] ?? 7.0}
+                        onChange={(e) => handleUpdateYearGrowth(idx, parseFloat(e.target.value) || 0)}
+                        className="w-full px-2 py-1 text-sm font-bold font-mono text-emerald-600 dark:text-emerald-400 bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700 rounded-lg text-right focus:outline-hidden focus:ring-1 focus:ring-emerald-500"
+                      />
+                      <span className="text-xs text-slate-500 font-mono">%</span>
+                    </div>
+                    <div className="text-[10px] text-slate-500 flex justify-between">
+                      <span>Opt: +{(baseGrowthRates[idx] + optimisticSpread).toFixed(1)}%</span>
+                      <span>Pess: {Math.max(0.5, baseGrowthRates[idx] - pessimisticSpread).toFixed(1)}%</span>
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* Bagian 2: Visual Trajectory Chart (Grafik Tren Lintasan 3 Skenario) */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs p-5 space-y-4">
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+          <div className="space-y-0.5">
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <BarChart3 className="w-5 h-5 text-emerald-600" />
+              <span>Lintasan Proyeksi Pendapatan: Historis Menuju 3 Skenario (T+1 s.d. T+5)</span>
+            </h3>
+            <p className="text-xs text-slate-500">
+              Visualisasi dinamika pendapatan dari titik historis T-2, T-1, T0 melintasi Skenario Base, Optimistis, dan Pesimistis.
+            </p>
+          </div>
+
+          {/* Scenario Tab Pills */}
+          <div className="flex items-center gap-1 bg-slate-100 dark:bg-slate-800 p-1 rounded-xl text-xs">
+            <button
+              onClick={() => setActiveScenarioTab('all')}
+              className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
+                activeScenarioTab === 'all'
+                  ? 'bg-white dark:bg-slate-700 text-slate-900 dark:text-slate-100 shadow-xs font-bold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              Semua Skenario
+            </button>
+            <button
+              onClick={() => setActiveScenarioTab('base')}
+              className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
+                activeScenarioTab === 'base'
+                  ? 'bg-emerald-600 text-white shadow-xs font-bold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              Base Case
+            </button>
+            <button
+              onClick={() => setActiveScenarioTab('optimistic')}
+              className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
+                activeScenarioTab === 'optimistic'
+                  ? 'bg-blue-600 text-white shadow-xs font-bold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              Optimistis
+            </button>
+            <button
+              onClick={() => setActiveScenarioTab('pessimistic')}
+              className={`px-2.5 py-1 rounded-lg font-medium transition-colors ${
+                activeScenarioTab === 'pessimistic'
+                  ? 'bg-rose-600 text-white shadow-xs font-bold'
+                  : 'text-slate-600 dark:text-slate-400 hover:text-slate-900'
+              }`}
+            >
+              Pesimistis
+            </button>
+          </div>
+        </div>
+
+        {/* SVG Chart Graphic */}
+        <div className="overflow-x-auto">
+          <div className="min-w-[700px] w-full">
+            <svg
+              viewBox={`0 0 ${chartPoints.width} ${chartPoints.height}`}
+              className="w-full h-56 select-none"
+            >
+              {/* Background grid lines */}
+              {[0.2, 0.4, 0.6, 0.8].map((pct, i) => {
+                const y = chartPoints.height * pct;
+                return (
+                  <line
+                    key={i}
+                    x1="40"
+                    y1={y}
+                    x2={chartPoints.width - 20}
+                    y2={y}
+                    stroke="currentColor"
+                    strokeDasharray="4 4"
+                    className="text-slate-200 dark:text-slate-800"
+                  />
+                );
+              })}
+
+              {/* Vertical boundary between Historical and Projection */}
+              {chartPoints.baseCoords[0] && (
+                <g>
+                  <line
+                    x1={chartPoints.baseCoords[0].x}
+                    y1={15}
+                    x2={chartPoints.baseCoords[0].x}
+                    y2={chartPoints.height - 25}
+                    stroke="#94a3b8"
+                    strokeDasharray="3 3"
+                  />
+                  <text
+                    x={chartPoints.baseCoords[0].x - 6}
+                    y={22}
+                    textAnchor="end"
+                    className="text-[10px] fill-slate-500 font-bold"
+                  >
+                    HISTORIS
+                  </text>
+                  <text
+                    x={chartPoints.baseCoords[0].x + 6}
+                    y={22}
+                    textAnchor="start"
+                    className="text-[10px] fill-emerald-600 font-bold"
+                  >
+                    HORISON PROYEKSI (5 TAHUN)
+                  </text>
+                </g>
+              )}
+
+              {/* Area Fan (Optimistic to Pessimistic Range) */}
+              {(activeScenarioTab === 'all') && (
+                <polygon
+                  points={[
+                    ...chartPoints.optCoords.map((c) => `${c.x},${c.y}`),
+                    ...chartPoints.pessCoords.slice().reverse().map((c) => `${c.x},${c.y}`),
+                  ].join(' ')}
+                  fill="url(#scenarioGradient)"
+                  opacity="0.18"
+                />
+              )}
+
+              {/* Gradient Definition */}
+              <defs>
+                <linearGradient id="scenarioGradient" x1="0" y1="0" x2="0" y2="1">
+                  <stop offset="0%" stopColor="#10b981" />
+                  <stop offset="100%" stopColor="#f43f5e" />
+                </linearGradient>
+              </defs>
+
+              {/* 1. Historical Path Line */}
+              <polyline
+                points={chartPoints.histCoords.map((c) => `${c.x},${c.y}`).join(' ')}
+                fill="none"
+                stroke="#64748b"
+                strokeWidth="3"
+                strokeLinecap="round"
+                strokeLinejoin="round"
+              />
+
+              {/* Historical Points */}
+              {chartPoints.histCoords.map((c, i) => (
+                <g key={`hist-${i}`}>
+                  <circle cx={c.x} cy={c.y} r="5" fill="#475569" stroke="#ffffff" strokeWidth="2" />
+                  <text
+                    x={c.x}
+                    y={chartPoints.height - 8}
+                    textAnchor="middle"
+                    className="text-[10px] fill-slate-500 font-medium"
+                  >
+                    {c.label}
+                  </text>
+                </g>
+              ))}
+
+              {/* 2. Optimistic Path Line */}
+              {(activeScenarioTab === 'all' || activeScenarioTab === 'optimistic') && (
+                <>
+                  <polyline
+                    points={chartPoints.optCoords.map((c) => `${c.x},${c.y}`).join(' ')}
+                    fill="none"
+                    stroke="#2563eb"
+                    strokeWidth="2.5"
+                    strokeDasharray="4 2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  {chartPoints.optCoords.slice(1).map((c, i) => (
+                    <circle key={`opt-${i}`} cx={c.x} cy={c.y} r="4" fill="#2563eb" stroke="#ffffff" strokeWidth="1.5" />
+                  ))}
+                </>
+              )}
+
+              {/* 3. Pessimistic Path Line */}
+              {(activeScenarioTab === 'all' || activeScenarioTab === 'pessimistic') && (
+                <>
+                  <polyline
+                    points={chartPoints.pessCoords.map((c) => `${c.x},${c.y}`).join(' ')}
+                    fill="none"
+                    stroke="#e11d48"
+                    strokeWidth="2"
+                    strokeDasharray="4 2"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  {chartPoints.pessCoords.slice(1).map((c, i) => (
+                    <circle key={`pess-${i}`} cx={c.x} cy={c.y} r="4" fill="#e11d48" stroke="#ffffff" strokeWidth="1.5" />
+                  ))}
+                </>
+              )}
+
+              {/* 4. Base Case Path Line (Prominent) */}
+              {(activeScenarioTab === 'all' || activeScenarioTab === 'base') && (
+                <>
+                  <polyline
+                    points={chartPoints.baseCoords.map((c) => `${c.x},${c.y}`).join(' ')}
+                    fill="none"
+                    stroke="#059669"
+                    strokeWidth="3.5"
+                    strokeLinecap="round"
+                    strokeLinejoin="round"
+                  />
+                  {chartPoints.baseCoords.slice(1).map((c, i) => (
+                    <g key={`base-${i}`}>
+                      <circle cx={c.x} cy={c.y} r="5.5" fill="#059669" stroke="#ffffff" strokeWidth="2" />
+                      <text
+                        x={c.x}
+                        y={chartPoints.height - 8}
+                        textAnchor="middle"
+                        className="text-[10px] fill-slate-700 dark:fill-slate-300 font-bold"
+                      >
+                        {c.label} ({c.yearNumber})
+                      </text>
+                      {/* Value callout on T+1 and T+5 */}
+                      {(i === 0 || i === 4) && (
+                        <text
+                          x={c.x}
+                          y={c.y - 10}
+                          textAnchor="middle"
+                          className="text-[10px] fill-emerald-700 dark:fill-emerald-300 font-extrabold"
+                        >
+                          +{c.growth?.toFixed(1)}%
+                        </text>
+                      )}
+                    </g>
+                  ))}
+                </>
+              )}
+            </svg>
+          </div>
+        </div>
+
+        {/* Legend */}
+        <div className="flex flex-wrap items-center justify-center gap-6 pt-2 border-t border-slate-100 dark:border-slate-800 text-xs">
+          <div className="flex items-center gap-2">
+            <span className="w-3.5 h-1 bg-slate-500 rounded" />
+            <span className="text-slate-600 dark:text-slate-400">Realisasi Historis</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="w-3.5 h-1 bg-emerald-600 rounded" />
+            <span className="font-bold text-emerald-700 dark:text-emerald-400">Skenario Base Case (Rekomendasi Wajar)</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="w-3.5 h-1 border-t-2 border-dashed border-blue-600" />
+            <span className="text-blue-600">Skenario Optimistis (Upside +{optimisticSpread}%)</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <span className="w-3.5 h-1 border-t-2 border-dashed border-rose-600" />
+            <span className="text-rose-600">Skenario Pesimistis (Downside -{pessimisticSpread}%)</span>
+          </div>
+        </div>
+      </div>
+
+      {/* Bagian 3: Tabel Output Proyeksi Pendapatan (Matrix Proyeksi) */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div className="p-5 flex flex-col sm:flex-row sm:items-center justify-between gap-4 border-b border-slate-100 dark:border-slate-800">
+          <div>
+            <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+              <FileSpreadsheet className="w-5 h-5 text-emerald-600" />
+              <span>Tabel Matriks Proyeksi Pendapatan Usaha (Horison T+1 s.d. T+5)</span>
+            </h3>
+            <p className="text-xs text-slate-500">
+              Rekapitulasi lengkap nilai pendapatan nominal (Rp), pertumbuhan tahunan YoY (%), dan 5-Year CAGR.
+            </p>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={handleCopyMarkdown}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-700 dark:text-slate-300 flex items-center gap-1.5 transition-colors"
+            >
+              {copiedType === 'md' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedType === 'md' ? 'Tersalin' : 'Format Markdown'}</span>
+            </button>
+            <button
+              onClick={handleCopyTSV}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 border border-emerald-200 dark:border-emerald-800 text-emerald-700 dark:text-emerald-300 flex items-center gap-1.5 transition-colors"
+            >
+              {copiedType === 'tsv' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <FileSpreadsheet className="w-3.5 h-3.5" />}
+              <span>{copiedType === 'tsv' ? 'Tersalin' : 'Format Excel (TSV)'}</span>
+            </button>
+          </div>
+        </div>
+
+        <div className="overflow-x-auto">
+          <table id="table-proyeksi-pendapatan" className="w-full text-xs text-left">
+            <thead>
+              <tr className="bg-slate-50 dark:bg-slate-800/80 text-slate-700 dark:text-slate-200 border-b border-slate-200 dark:border-slate-700 font-bold">
+                <th className="py-3 px-4 min-w-[240px]">Skenario & Indikator Finansial</th>
+                <th className="py-3 px-3 text-right bg-slate-100/70 dark:bg-slate-800 font-mono">
+                  Basis ({projectionResult.baseYear})
+                </th>
+                {projectionResult.projectionRows.map((r) => (
+                  <th key={r.yearIndex} className="py-3 px-3 text-right font-mono min-w-[125px]">
+                    <div>{r.label}</div>
+                  </th>
+                ))}
+                <th className="py-3 px-4 text-right bg-emerald-100/60 dark:bg-emerald-950/60 text-emerald-900 dark:text-emerald-200 font-mono font-extrabold min-w-[110px]">
+                  5-Yr CAGR
+                </th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-slate-100 dark:divide-slate-800">
+              {/* GROUP 1: SKENARIO BASE CASE */}
+              <tr className="bg-emerald-50/40 dark:bg-emerald-950/20 font-bold">
+                <td colSpan={8} className="py-2 px-4 text-emerald-800 dark:text-emerald-300 uppercase tracking-wider text-[11px] flex items-center gap-2">
+                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600" />
+                  <span>Skenario Base Case (Paling Realistis Berdasarkan Benchmark Historis & Industri)</span>
+                </td>
+              </tr>
+              {/* Row Pertumbuhan % Base Case */}
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                <td className="py-2.5 px-4 pl-6 text-slate-800 dark:text-slate-200 font-semibold flex items-center gap-1.5">
+                  <span>Pertumbuhan Penjualan YoY (%)</span>
+                  <span
+                    className="cursor-help text-slate-400 hover:text-emerald-600 transition-colors"
+                    title="Arahkan kursor ke setiap angka persentase untuk melihat rincian rumus & sumber data (audit trail)"
+                  >
+                    <Info className="w-3.5 h-3.5" />
+                  </span>
+                </td>
+                <td className="py-2.5 px-3 text-right font-mono text-slate-400 bg-slate-50/50 dark:bg-slate-800/30">-</td>
+                {projectionResult.projectionRows.map((r) => (
+                  <td key={r.yearIndex} className="py-2.5 px-3 text-right font-mono font-bold text-emerald-600 dark:text-emerald-400">
+                    <span
+                      className="cursor-help underline decoration-dotted decoration-emerald-400 underline-offset-4 hover:text-emerald-700 dark:hover:text-emerald-300 transition-colors"
+                      title={`Sumber: Base Growth Config (${r.baseCase.growthPct.toFixed(1)}%) + Konvergensi Mean Reversion (Sektoral SEKI VII.1: ${currentSector.nameId})`}
+                    >
+                      +{r.baseCase.growthPct.toFixed(2)}%
+                    </span>
+                  </td>
+                ))}
+                <td className="py-2.5 px-4 text-right font-mono font-extrabold text-emerald-700 dark:text-emerald-300 bg-emerald-50/60 dark:bg-emerald-950/40">
+                  <span
+                    className="cursor-help underline decoration-dotted decoration-emerald-500 underline-offset-4 hover:text-emerald-800 transition-colors"
+                    title="Sumber: CAGR 5-Tahun = ((Pendapatan T+5 / Pendapatan Basis)^(1/5)) - 1"
+                  >
+                    +{projectionResult.cagr5Year.baseCase.toFixed(2)}%
+                  </span>
+                </td>
+              </tr>
+              {/* Row Pendapatan Rp Base Case */}
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                <td className="py-2.5 px-4 pl-6 text-slate-900 dark:text-slate-100 font-bold">
+                  Pendapatan Usaha (Rp)
+                </td>
+                <td className="py-2.5 px-3 text-right font-mono font-bold text-slate-700 dark:text-slate-300 bg-slate-50/50 dark:bg-slate-800/30">
+                  {fmtCurrency(projectionResult.baseRevenue)}
+                </td>
+                {projectionResult.projectionRows.map((r) => (
+                  <td key={r.yearIndex} className="py-2.5 px-3 text-right font-mono font-bold text-slate-900 dark:text-slate-100">
+                    {fmtCurrency(r.baseCase.revenue)}
+                  </td>
+                ))}
+                <td className="py-2.5 px-4 text-right font-mono text-slate-400 bg-emerald-50/60 dark:bg-emerald-950/40">-</td>
+              </tr>
+              {/* Row Kenaikan Nominal Rp Base Case */}
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40 text-slate-500">
+                <td className="py-2 px-4 pl-8 text-xs text-slate-500">
+                  Kenaikan Nominal YoY (Rp)
+                </td>
+                <td className="py-2 px-3 text-right font-mono text-slate-400 bg-slate-50/50 dark:bg-slate-800/30">-</td>
+                {projectionResult.projectionRows.map((r) => (
+                  <td key={r.yearIndex} className="py-2 px-3 text-right font-mono text-[11px] text-slate-600 dark:text-slate-400">
+                    +{fmtCurrency(r.baseCase.deltaNominal)}
+                  </td>
+                ))}
+                <td className="py-2 px-4 text-right font-mono text-slate-400 bg-emerald-50/60 dark:bg-emerald-950/40">-</td>
+              </tr>
+
+              {/* GROUP 2: SKENARIO OPTIMISTIS (UPSIDE) */}
+              <tr className="bg-blue-50/40 dark:bg-blue-950/20 font-bold border-t border-slate-200 dark:border-slate-700">
+                <td colSpan={8} className="py-2 px-4 text-blue-800 dark:text-blue-300 uppercase tracking-wider text-[11px] flex items-center gap-2">
+                  <ArrowUpRight className="w-3.5 h-3.5 text-blue-600" />
+                  <span>Skenario Optimistis (Upside: Ekspansi Pasar & Utilisasi Kapasitas Maksimum)</span>
+                </td>
+              </tr>
+              {/* Row Pertumbuhan % Optimistis */}
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                <td className="py-2.5 px-4 pl-6 text-slate-800 dark:text-slate-200 font-semibold flex items-center gap-1.5">
+                  <span>Pertumbuhan Penjualan YoY (%)</span>
+                  <span
+                    className="cursor-help text-slate-400 hover:text-blue-600 transition-colors"
+                    title="Arahkan kursor ke setiap angka persentase untuk melihat rincian rumus & sumber data (audit trail)"
+                  >
+                    <Info className="w-3.5 h-3.5" />
+                  </span>
+                </td>
+                <td className="py-2.5 px-3 text-right font-mono text-slate-400 bg-slate-50/50 dark:bg-slate-800/30">-</td>
+                {projectionResult.projectionRows.map((r) => (
+                  <td key={r.yearIndex} className="py-2.5 px-3 text-right font-mono font-bold text-blue-600 dark:text-blue-400">
+                    <span
+                      className="cursor-help underline decoration-dotted decoration-blue-400 underline-offset-4 hover:text-blue-700 dark:hover:text-blue-300 transition-colors"
+                      title={`Sumber: Skenario Base Case (${r.baseCase.growthPct.toFixed(1)}%) + Upside Spread (+${optimisticSpread.toFixed(1)}%)`}
+                    >
+                      +{r.optimistic.growthPct.toFixed(2)}%
+                    </span>
+                  </td>
+                ))}
+                <td className="py-2.5 px-4 text-right font-mono font-extrabold text-blue-700 dark:text-blue-300 bg-blue-50/60 dark:bg-blue-950/40">
+                  <span
+                    className="cursor-help underline decoration-dotted decoration-blue-500 underline-offset-4 hover:text-blue-800 transition-colors"
+                    title={`Sumber: CAGR 5-Tahun Skenario Optimistis (Upside +${optimisticSpread.toFixed(1)}%) = ((Pendapatan T+5 / Pendapatan Basis)^(1/5)) - 1`}
+                  >
+                    +{projectionResult.cagr5Year.optimistic.toFixed(2)}%
+                  </span>
+                </td>
+              </tr>
+              {/* Row Pendapatan Rp Optimistis */}
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                <td className="py-2.5 px-4 pl-6 text-slate-900 dark:text-slate-100 font-medium">
+                  Pendapatan Usaha (Rp)
+                </td>
+                <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-300 bg-slate-50/50 dark:bg-slate-800/30">
+                  {fmtCurrency(projectionResult.baseRevenue)}
+                </td>
+                {projectionResult.projectionRows.map((r) => (
+                  <td key={r.yearIndex} className="py-2.5 px-3 text-right font-mono font-semibold text-slate-800 dark:text-slate-200">
+                    {fmtCurrency(r.optimistic.revenue)}
+                  </td>
+                ))}
+                <td className="py-2.5 px-4 text-right font-mono text-slate-400 bg-blue-50/60 dark:bg-blue-950/40">-</td>
+              </tr>
+
+              {/* GROUP 3: SKENARIO PESIMISTIS (DOWNSIDE) */}
+              <tr className="bg-rose-50/40 dark:bg-rose-950/20 font-bold border-t border-slate-200 dark:border-slate-700">
+                <td colSpan={8} className="py-2 px-4 text-rose-800 dark:text-rose-300 uppercase tracking-wider text-[11px] flex items-center gap-2">
+                  <ArrowDownRight className="w-3.5 h-3.5 text-rose-600" />
+                  <span>Skenario Pesimistis (Downside: Perlambatan Siklus & Tekanan Persaingan Harga)</span>
+                </td>
+              </tr>
+              {/* Row Pertumbuhan % Pesimistis */}
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                <td className="py-2.5 px-4 pl-6 text-slate-800 dark:text-slate-200 font-semibold flex items-center gap-1.5">
+                  <span>Pertumbuhan Penjualan YoY (%)</span>
+                  <span
+                    className="cursor-help text-slate-400 hover:text-rose-600 transition-colors"
+                    title="Arahkan kursor ke setiap angka persentase untuk melihat rincian rumus & sumber data (audit trail)"
+                  >
+                    <Info className="w-3.5 h-3.5" />
+                  </span>
+                </td>
+                <td className="py-2.5 px-3 text-right font-mono text-slate-400 bg-slate-50/50 dark:bg-slate-800/30">-</td>
+                {projectionResult.projectionRows.map((r) => (
+                  <td key={r.yearIndex} className="py-2.5 px-3 text-right font-mono font-bold text-rose-600 dark:text-rose-400">
+                    <span
+                      className="cursor-help underline decoration-dotted decoration-rose-400 underline-offset-4 hover:text-rose-700 dark:hover:text-rose-300 transition-colors"
+                      title={`Sumber: Skenario Base Case (${r.baseCase.growthPct.toFixed(1)}%) - Downside Spread (-${pessimisticSpread.toFixed(1)}%)`}
+                    >
+                      +{r.pessimistic.growthPct.toFixed(2)}%
+                    </span>
+                  </td>
+                ))}
+                <td className="py-2.5 px-4 text-right font-mono font-extrabold text-rose-700 dark:text-rose-300 bg-rose-50/60 dark:bg-rose-950/40">
+                  <span
+                    className="cursor-help underline decoration-dotted decoration-rose-500 underline-offset-4 hover:text-rose-800 transition-colors"
+                    title={`Sumber: CAGR 5-Tahun Skenario Pesimistis (Downside -${pessimisticSpread.toFixed(1)}%) = ((Pendapatan T+5 / Pendapatan Basis)^(1/5)) - 1`}
+                  >
+                    +{projectionResult.cagr5Year.pessimistic.toFixed(2)}%
+                  </span>
+                </td>
+              </tr>
+              {/* Row Pendapatan Rp Pesimistis */}
+              <tr className="hover:bg-slate-50/70 dark:hover:bg-slate-800/40">
+                <td className="py-2.5 px-4 pl-6 text-slate-900 dark:text-slate-100 font-medium">
+                  Pendapatan Usaha (Rp)
+                </td>
+                <td className="py-2.5 px-3 text-right font-mono text-slate-700 dark:text-slate-300 bg-slate-50/50 dark:bg-slate-800/30">
+                  {fmtCurrency(projectionResult.baseRevenue)}
+                </td>
+                {projectionResult.projectionRows.map((r) => (
+                  <td key={r.yearIndex} className="py-2.5 px-3 text-right font-mono font-semibold text-slate-800 dark:text-slate-200">
+                    {fmtCurrency(r.pessimistic.revenue)}
+                  </td>
+                ))}
+                <td className="py-2.5 px-4 text-right font-mono text-slate-400 bg-rose-50/60 dark:bg-rose-950/40">-</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+
+      {/* Bagian 4: Catatan Dasar Argumentasi & Defensibilitas Pajak (Tax Audit Trail) */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-xs overflow-hidden">
+        <div
+          onClick={() => setIsAuditTrailExpanded(!isAuditTrailExpanded)}
+          className="p-5 flex items-center justify-between cursor-pointer hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors border-b border-slate-100 dark:border-slate-800"
+        >
+          <div className="flex items-center gap-3">
+            <div className="p-2 rounded-xl bg-indigo-100 dark:bg-indigo-950 text-indigo-700 dark:text-indigo-300">
+              <Scale className="w-5 h-5" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                3. Catatan Dasar Argumentasi & Defensibilitas Pajak (Tax Audit Trail)
+              </h3>
+              <p className="text-xs text-slate-500">
+                Justifikasi teknis Prinsip Kewajaran dan Kelaziman Usaha (PKKU / Arm's Length Principle) sesuai SPI & Regulasi DJP
+              </p>
+            </div>
+          </div>
+          <div className="flex items-center gap-3">
+            <button
+              onClick={(e) => {
+                e.stopPropagation();
+                handleCopyAuditNarrative();
+              }}
+              className="px-3 py-1.5 rounded-lg text-xs font-semibold bg-indigo-50 dark:bg-indigo-950/80 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 flex items-center gap-1.5 hover:bg-indigo-100 transition-colors"
+            >
+              {copiedType === 'narrative' ? <Check className="w-3.5 h-3.5 text-emerald-600" /> : <Copy className="w-3.5 h-3.5" />}
+              <span>{copiedType === 'narrative' ? 'Tersalin' : 'Salin Kertas Kerja'}</span>
+            </button>
+            {isAuditTrailExpanded ? <ChevronUp className="w-4 h-4 text-slate-400" /> : <ChevronDown className="w-4 h-4 text-slate-400" />}
+          </div>
+        </div>
+
+        {isAuditTrailExpanded && (
+          <div className="p-6 space-y-6 text-sm text-slate-700 dark:text-slate-300 leading-relaxed">
+            {/* Dasar Hukum Grid */}
+            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 p-4 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 text-xs">
+              <div className="space-y-1.5">
+                <span className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <BookOpen className="w-4 h-4 text-emerald-600" />
+                  <span>Standar Penilaian Indonesia (SPI / KEPI):</span>
+                </span>
+                <ul className="list-disc list-inside space-y-1 text-slate-600 dark:text-slate-400">
+                  {projectionResult.taxAuditTrail.dasarHukum.standarPenilaian.map((item, idx) => (
+                    <li key={idx}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+
+              <div className="space-y-1.5">
+                <span className="font-bold text-slate-900 dark:text-slate-100 flex items-center gap-1.5">
+                  <ShieldCheck className="w-4 h-4 text-indigo-600" />
+                  <span>Regulasi Perpajakan Indonesia (DJP):</span>
+                </span>
+                <ul className="list-disc list-inside space-y-1 text-slate-600 dark:text-slate-400">
+                  {projectionResult.taxAuditTrail.dasarHukum.regulasiPajak.map((item, idx) => (
+                    <li key={idx}>{item}</li>
+                  ))}
+                </ul>
+              </div>
+            </div>
+
+            {/* Content Sections */}
+            <div className="space-y-5">
+              {/* Point 1: Ringkasan Eksekutif */}
+              <div className="space-y-1.5">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-xs font-mono font-bold">
+                    A
+                  </span>
+                  <span>Ringkasan Eksekutif & Kepatuhan PKKU (Arm's Length Principle)</span>
+                </h4>
+                <p className="text-xs text-slate-600 dark:text-slate-300 pl-7">
+                  {projectionResult.taxAuditTrail.ringkasanEksekutif}
+                </p>
+              </div>
+
+              {/* Point 2: Justifikasi Teknis Penggerak */}
+              <div className="space-y-1.5">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-xs font-mono font-bold">
+                    B
+                  </span>
+                  <span>Justifikasi Teknis Asumsi Penggerak Utama (Macro-Industry Driver Alignment)</span>
+                </h4>
+                <div className="text-xs text-slate-600 dark:text-slate-300 pl-7 whitespace-pre-line leading-relaxed">
+                  {projectionResult.taxAuditTrail.justifikasiTeknisPenggerak}
+                </div>
+              </div>
+
+              {/* Point 3: Analisis Kapasitas Operasional */}
+              <div className="space-y-1.5">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-xs font-mono font-bold">
+                    C
+                  </span>
+                  <span>Uji Kelayakan Kapasitas Operasional & Verifikasi Neraca</span>
+                </h4>
+                <div className="text-xs text-slate-600 dark:text-slate-300 pl-7 whitespace-pre-line leading-relaxed">
+                  {projectionResult.taxAuditTrail.analisisKapasitasOperasional}
+                </div>
+              </div>
+
+              {/* Point 4: Rentang Kewajaran Interquartile Range */}
+              <div className="space-y-1.5">
+                <h4 className="text-sm font-bold text-slate-900 dark:text-slate-100 flex items-center gap-2">
+                  <span className="w-5 h-5 rounded-full bg-emerald-100 dark:bg-emerald-950 text-emerald-700 dark:text-emerald-300 flex items-center justify-center text-xs font-mono font-bold">
+                    D
+                  </span>
+                  <span>Analisis Rentang Kewajaran Sensitivitas (Arm's Length Range Analysis)</span>
+                </h4>
+                <div className="text-xs text-slate-600 dark:text-slate-300 pl-7 whitespace-pre-line leading-relaxed">
+                  {projectionResult.taxAuditTrail.analisisRentangKewajaran}
+                </div>
+              </div>
+
+              {/* Point 5: Kesimpulan Defensibilitas Audit Pajak */}
+              <div className="p-4 rounded-xl bg-emerald-50/80 dark:bg-emerald-950/40 border border-emerald-200 dark:border-emerald-800 text-xs space-y-1.5">
+                <div className="flex items-center gap-2 font-bold text-emerald-900 dark:text-emerald-200">
+                  <ShieldCheck className="w-4 h-4 text-emerald-600" />
+                  <span>Kesimpulan Defensibilitas Audit Pajak (Tax Audit Defensibility Statement):</span>
+                </div>
+                <p className="text-emerald-800 dark:text-emerald-300 leading-relaxed">
+                  {projectionResult.taxAuditTrail.kesimpulanDefensibilitas}
+                </p>
+              </div>
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+};

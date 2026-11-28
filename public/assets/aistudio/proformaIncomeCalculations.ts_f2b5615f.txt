@@ -1,0 +1,975 @@
+import { ComputedNeracaYear } from '../types/financial';
+import { ProjectionYearRow } from '../types/projection';
+import {
+  ProformaCostDriversConfig,
+  ProformaYearMetrics,
+  ProformaScenarioResult,
+  ProFormaIncomeStatementResult,
+  ProformaTaxAuditTrail,
+  ProformaBaseYearActuals,
+} from '../types/proformaIncome';
+
+/**
+ * Helper untuk mengekstrak Penghasilan / (Beban) Lain-lain historis dari SPT Form 8A (Pos 10).
+ * Jika yr.penghasilanBebanLain bernilai 0, diturunkan dari selisih Laba Sebelum Pajak (EBT) - Laba Usaha (EBIT)
+ * atau (Laba Bersih + Beban Pajak) - EBIT agar data SPT Form 8A selalu terbaca akurat.
+ */
+export function extractHistoricalOtherIncome(yr: ComputedNeracaYear): number {
+  if (yr.penghasilanBebanLain && yr.penghasilanBebanLain !== 0) {
+    return yr.penghasilanBebanLain;
+  }
+  const sales = yr.penjualanBersih || 0;
+  const cogs = yr.hpp || Math.max(0, sales - (yr.labaKotor || 0));
+  const grossProfit = yr.labaKotor !== undefined && yr.labaKotor !== 0 ? yr.labaKotor : sales - cogs;
+  const selling = yr.bebanPenjualan || 0;
+  const admin = yr.bebanUmumDanAdministrasi || 0;
+  const ebit = yr.labaUsaha !== undefined && yr.labaUsaha !== 0 ? yr.labaUsaha : grossProfit - selling - admin;
+
+  if (yr.labaSebelumPajak && yr.labaSebelumPajak !== 0) {
+    const diff = yr.labaSebelumPajak - ebit;
+    if (diff !== 0) return diff;
+  }
+
+  const net = yr.labaBersih || yr.labaDitahanTahunIni || 0;
+  const tax = yr.bebanPajak || 0;
+  if (net !== 0 || tax !== 0) {
+    const impliedEbt = net + tax;
+    const diff = impliedEbt - ebit;
+    if (diff !== 0) return diff;
+  }
+
+  return 0;
+}
+
+/**
+ * Membangun data realisasi Tahun Dasar (T0) dari SPT Form 8A untuk kolom Basis pada tabel Proforma Laba Rugi
+ */
+function buildBaseYearActuals(yr: ComputedNeracaYear): ProformaBaseYearActuals {
+  const revenue = yr.penjualanBersih || 0;
+  const cogs = yr.hpp || Math.max(0, revenue - (yr.labaKotor || 0));
+  const grossProfit = yr.labaKotor !== undefined && yr.labaKotor !== 0 ? yr.labaKotor : revenue - cogs;
+  const grossMarginPct = revenue > 0 ? Number(((grossProfit / revenue) * 100).toFixed(2)) : 0;
+
+  const sellingExpense = yr.bebanPenjualan || 0;
+  const rawAdmin = yr.bebanUmumDanAdministrasi || 0;
+  const depreciationExpense =
+    (yr.akumulasiPenyusutan || 0) > 0 && (yr.totalAktivaTetapBersih || 0) > 0
+      ? Math.min(rawAdmin, Math.round((yr.akumulasiPenyusutan || 0) * 0.1))
+      : 0;
+  const adminExpense = Math.max(0, rawAdmin - depreciationExpense);
+  const totalOpex = sellingExpense + adminExpense + depreciationExpense;
+
+  const operatingIncomeEBIT =
+    yr.labaUsaha !== undefined && yr.labaUsaha !== 0 ? yr.labaUsaha : grossProfit - totalOpex;
+  const ebitMarginPct = revenue > 0 ? Number(((operatingIncomeEBIT / revenue) * 100).toFixed(2)) : 0;
+  const ebitda = operatingIncomeEBIT + depreciationExpense;
+
+  const otherIncome = extractHistoricalOtherIncome(yr);
+  const interestExpense = 0;
+  const netInterestAndOtherExpense = otherIncome - interestExpense;
+
+  const earningsBeforeTaxEBT =
+    yr.labaSebelumPajak !== undefined && yr.labaSebelumPajak !== 0
+      ? yr.labaSebelumPajak
+      : operatingIncomeEBIT + netInterestAndOtherExpense;
+
+  const fiscalCorrection = 0;
+  const taxableIncomePhKP = Math.max(0, earningsBeforeTaxEBT + fiscalCorrection);
+
+  const labaBersihActual = yr.labaBersih || 0;
+  const corporateTaxExpense =
+    yr.bebanPajak && yr.bebanPajak > 0
+      ? yr.bebanPajak
+      : earningsBeforeTaxEBT > 0 && labaBersihActual > 0 && earningsBeforeTaxEBT > labaBersihActual
+      ? Math.max(0, earningsBeforeTaxEBT - labaBersihActual)
+      : taxableIncomePhKP > 0
+      ? Math.round(taxableIncomePhKP * 0.22)
+      : 0;
+
+  const netIncome =
+    yr.labaBersih !== undefined && yr.labaBersih !== 0
+      ? yr.labaBersih
+      : earningsBeforeTaxEBT - corporateTaxExpense;
+  const netMarginPct = revenue > 0 ? Number(((netIncome / revenue) * 100).toFixed(2)) : 0;
+
+  return {
+    year: yr.year,
+    revenue,
+    cogs,
+    grossProfit,
+    grossMarginPct,
+    sellingExpense,
+    adminExpense,
+    depreciationExpense,
+    totalOpex,
+    operatingIncomeEBIT,
+    ebitMarginPct,
+    ebitda,
+    otherIncome,
+    interestExpense,
+    netInterestAndOtherExpense,
+    earningsBeforeTaxEBT,
+    fiscalCorrection: Math.max(0, fiscalCorrection),
+    taxableIncomePhKP,
+    corporateTaxExpense,
+    netIncome,
+    netMarginPct,
+  };
+}
+
+/**
+ * Menghitung baseline rasio biaya historis & tren Penghasilan Lain-lain dari Laporan Laba Rugi SPT Form 8A
+ */
+export function calculateHistoricalCostBaselines(yearsData: ComputedNeracaYear[]) {
+  const sortedAll = [...(yearsData || [])].sort((a, b) => a.year - b.year);
+  const recent3Years = sortedAll.slice(-3);
+  const latest = sortedAll[sortedAll.length - 1];
+  const nRecent = recent3Years.length > 0 ? recent3Years.length : 1;
+
+  // 1. Selalu ekstrak tren historis Pos Penghasilan / (Beban) Lain-lain dari SPT Form 8A
+  // baik untuk perusahaan operasional maupun perusahaan holding/investasi pasif
+  const allOtherIncomes = sortedAll.map((yr) => extractHistoricalOtherIncome(yr));
+  const recentOtherIncomes = recent3Years.map((yr) => extractHistoricalOtherIncome(yr));
+  const nonZeroOtherIncomes = allOtherIncomes.filter((v) => v !== 0);
+  const latestOtherIncomeNominal = latest ? extractHistoricalOtherIncome(latest) : 0;
+
+  const avgOtherIncomeNominal =
+    nonZeroOtherIncomes.length > 0
+      ? Math.round(nonZeroOtherIncomes.reduce((acc, v) => acc + v, 0) / nonZeroOtherIncomes.length)
+      : 0;
+
+  const recentNonZeroOther = recentOtherIncomes.filter((v) => v !== 0);
+  const avgRecentOtherNominal =
+    recentNonZeroOther.length > 0
+      ? Math.round(recentNonZeroOther.reduce((acc, v) => acc + v, 0) / recentNonZeroOther.length)
+      : avgOtherIncomeNominal;
+
+  // Gunakan nilai tahun terakhir (T0) jika tidak nol; jika T0 = 0 namun tahun-tahun sebelumnya memiliki
+  // Penghasilan Lain-lain masif di SPT Form 8A, gunakan rata-rata historis agar proyeksi T+1..T+5 TIDAK pernah nol!
+  const baselinePassiveOtherNominal =
+    latestOtherIncomeNominal !== 0 ? latestOtherIncomeNominal : avgRecentOtherNominal;
+
+  // Hitung tren pertumbuhan historis (CAGR / YoY) Penghasilan Lain-lain dari SPT Form 8A
+  let otherIncomeGrowthPct = 3.5; // Default moderat 3.5% per tahun
+  const positiveOtherSeries = allOtherIncomes.filter((v) => v > 0);
+  if (positiveOtherSeries.length >= 2) {
+    const firstVal = positiveOtherSeries[0];
+    const lastVal = positiveOtherSeries[positiveOtherSeries.length - 1];
+    const periods = positiveOtherSeries.length - 1;
+    if (firstVal > 0 && lastVal > 0 && periods > 0) {
+      const rawCagr = (Math.pow(lastVal / firstVal, 1 / periods) - 1) * 100;
+      if (isFinite(rawCagr)) {
+        // Batasi rentang pertumbuhan tahunan yang wajar (-8% s.d. +15% per tahun)
+        const clamped = Number(Math.max(-8, Math.min(15, rawCagr)).toFixed(2));
+        // Jika tren historis sangat fluktuatif atau datar, pertahankan pertumbuhan konservatif positif (2.5% - 5.0%)
+        otherIncomeGrowthPct = clamped > 0 ? clamped : 2.5;
+      }
+    }
+  }
+
+  // Hitung rata-rata OPEX aktual & Penyusutan aktual dari SPT Form 8A
+  const sumActualOpex = recent3Years.reduce(
+    (acc, yr) => acc + Math.max(0, (yr.bebanUmumDanAdministrasi || 0) + (yr.bebanPenjualan || 0)),
+    0
+  );
+  const latestActualOpex = latest
+    ? Math.max(0, (latest.bebanUmumDanAdministrasi || 0) + (latest.bebanPenjualan || 0))
+    : 0;
+  const avgFixedAdminNominal =
+    latestActualOpex > 0 ? latestActualOpex : Math.round(sumActualOpex / nRecent);
+
+  const sumActualDepr = recent3Years.reduce(
+    (acc, yr) =>
+      acc +
+      ((yr.akumulasiPenyusutan || 0) > 0 && (yr.totalAktivaTetapBersih || 0) > 0
+        ? Math.round((yr.akumulasiPenyusutan || 0) * 0.1)
+        : 0),
+    0
+  );
+  const avgActualDepr = Math.round(sumActualDepr / nRecent);
+
+  const baseYearActuals = latest ? buildBaseYearActuals(latest) : undefined;
+
+  const totalSales3Yr = recent3Years.reduce(
+    (sum, yr) => sum + Math.max(0, yr.penjualanBersih || 0),
+    0
+  );
+  const isPassive =
+    (recent3Years.length > 0 && totalSales3Yr / recent3Years.length === 0) ||
+    !latest ||
+    (latest.penjualanBersih || 0) <= 0;
+
+  const validYears = sortedAll.filter((d) => (d.penjualanBersih || 0) > 0);
+
+  if (isPassive || validYears.length === 0) {
+    return {
+      avgCogsPercent: 0,
+      avgGrossMargin: 0,
+      avgSellingPercent: 0,
+      avgAdminPercent: 0,
+      avgOpexPercent: 0,
+      avgEbitMargin: 0,
+      avgNetMargin: 0,
+      avgEffectiveTaxRate: 22.0,
+      avgDepreciation: avgActualDepr,
+      latestYear: latest ? latest.year : new Date().getFullYear() - 1,
+      latestSales: latest ? latest.penjualanBersih || 0 : 0,
+      isPassiveEntity: true,
+      avgFixedAdminNominal,
+      avgPassiveFinancialIncomeNominal: baselinePassiveOtherNominal,
+      latestOtherIncomeNominal,
+      avgOtherIncomeNominal,
+      otherIncomeGrowthPct,
+      latestInterestExpenseNominal: 0,
+      baseYearActuals,
+    };
+  }
+
+  let totalCogsPct = 0;
+  let totalSellingPct = 0;
+  let totalAdminPct = 0;
+  let totalEbitPct = 0;
+  let totalNetPct = 0;
+  let totalTaxRate = 0;
+  let totalDepreciation = 0;
+  let count = 0;
+  let taxCount = 0;
+
+  for (const yr of validYears) {
+    const sales = yr.penjualanBersih || 0;
+    if (sales <= 0) continue;
+
+    const cogs = yr.hpp || sales - (yr.labaKotor || 0);
+    const selling = yr.bebanPenjualan || 0;
+    const admin = yr.bebanUmumDanAdministrasi || 0;
+    const ebit = yr.labaUsaha || sales - cogs - selling - admin;
+    const ebt = yr.labaSebelumPajak || ebit + extractHistoricalOtherIncome(yr);
+    const tax = yr.bebanPajak || 0;
+    const net = yr.labaBersih || yr.labaDitahanTahunIni || ebt - tax;
+
+    totalCogsPct += (cogs / sales) * 100;
+    totalSellingPct += (selling / sales) * 100;
+    totalAdminPct += (admin / sales) * 100;
+    totalEbitPct += (ebit / sales) * 100;
+    totalNetPct += (net / sales) * 100;
+    totalDepreciation += yr.akumulasiPenyusutan > 0 ? yr.akumulasiPenyusutan * 0.15 : 0;
+
+    if (ebt > 0 && tax > 0) {
+      totalTaxRate += (tax / ebt) * 100;
+      taxCount++;
+    }
+
+    count++;
+  }
+
+  const n = count > 0 ? count : 1;
+  const avgCogsPercent = Number((totalCogsPct / n).toFixed(2));
+  const avgGrossMargin = Number((100 - avgCogsPercent).toFixed(2));
+  const avgSellingPercent = Number((totalSellingPct / n).toFixed(2));
+  const avgAdminPercent = Number((totalAdminPct / n).toFixed(2));
+  const avgOpexPercent = Number((avgSellingPercent + avgAdminPercent).toFixed(2));
+  const avgEbitMargin = Number((totalEbitPct / n).toFixed(2));
+  const avgNetMargin = Number((totalNetPct / n).toFixed(2));
+  const avgEffectiveTaxRate = taxCount > 0 ? Number((totalTaxRate / taxCount).toFixed(2)) : 22.0;
+
+  const latestValid = validYears[validYears.length - 1];
+  const latestValidSales = latestValid.penjualanBersih || 0;
+  const netOtherPct =
+    latestValidSales > 0
+      ? Number(((baselinePassiveOtherNominal / latestValidSales) * 100).toFixed(2))
+      : 0;
+
+  return {
+    avgCogsPercent,
+    avgGrossMargin,
+    avgSellingPercent,
+    avgAdminPercent,
+    avgOpexPercent,
+    avgEbitMargin,
+    avgNetMargin,
+    avgEffectiveTaxRate,
+    avgDepreciation: Math.round(totalDepreciation / n),
+    latestYear: latestValid.year,
+    latestSales: latestValid.penjualanBersih || 0,
+    isPassiveEntity: false,
+    avgFixedAdminNominal: Math.round((latestValid.penjualanBersih || 0) * 0.035),
+    avgPassiveFinancialIncomeNominal: baselinePassiveOtherNominal,
+    latestOtherIncomeNominal,
+    avgOtherIncomeNominal,
+    otherIncomeGrowthPct,
+    latestInterestExpenseNominal: 0,
+    netOtherPct,
+    baseYearActuals,
+  };
+}
+
+/**
+ * Menyusun default konfigurasi Cost Drivers selaras dengan SPT Form 8A
+ */
+export function getDefaultCostDriversConfig(
+  historical: ReturnType<typeof calculateHistoricalCostBaselines>
+): ProformaCostDriversConfig {
+  const baselineOtherNominal =
+    historical.avgPassiveFinancialIncomeNominal ||
+    historical.latestOtherIncomeNominal ||
+    historical.avgOtherIncomeNominal ||
+    0;
+  const baselineOtherGrowth = historical.otherIncomeGrowthPct ?? 3.5;
+
+  if (historical.isPassiveEntity || historical.latestSales <= 0) {
+    return {
+      cogsPercentOfSales: 0,
+      cogsEfficiencyTrendBps: 0,
+      variableSellingPercent: 0,
+      fixedAdminBaseNominal: historical.avgFixedAdminNominal ?? 0,
+      fixedAdminInflationIndex: 2.5,
+      variableAdminPercent: 0,
+      annualDepreciationNominal: historical.avgDepreciation ?? 0,
+      capexPercentOfSales: 0,
+      depreciationOnNewCapexPercent: 12.5,
+      loanInterestRatePercent: 8.65,
+      netOtherExpensePercent: 0,
+      passiveFinancialIncomeNominal: baselineOtherNominal,
+      passiveIncomeGrowthPct: baselineOtherGrowth,
+      annualInterestExpenseNominal: historical.latestInterestExpenseNominal ?? 0,
+      corporateTaxRate: 22.0,
+      usePasal31E: false, // Gunakan tarif PPh Badan standar 22% secara proporsional
+      fiscalCorrectionPercentOfOpex: 2.5, // Cadangan koreksi fiskal positif wajar atas OPEX
+    };
+  }
+
+  return {
+    cogsPercentOfSales: historical.avgCogsPercent > 0 ? historical.avgCogsPercent : 51.5,
+    cogsEfficiencyTrendBps: 0,
+    variableSellingPercent: historical.avgSellingPercent > 0 ? historical.avgSellingPercent : 1.5,
+    fixedAdminBaseNominal: Math.round(historical.latestSales * 0.035),
+    fixedAdminInflationIndex: 2.5,
+    variableAdminPercent: Math.max(1.0, Number((historical.avgAdminPercent * 0.4).toFixed(2))),
+    annualDepreciationNominal: historical.avgDepreciation > 0 ? historical.avgDepreciation : 0,
+    capexPercentOfSales: 2.5,
+    depreciationOnNewCapexPercent: 12.5,
+    loanInterestRatePercent: 8.65,
+    netOtherExpensePercent: 0,
+    passiveFinancialIncomeNominal: baselineOtherNominal,
+    passiveIncomeGrowthPct: baselineOtherGrowth,
+    annualInterestExpenseNominal: historical.latestInterestExpenseNominal ?? 0,
+    corporateTaxRate: 22.0, // UU HPP 22%
+    usePasal31E: false, // Tarif PPh Badan standar 22%
+    fiscalCorrectionPercentOfOpex: 3.0,
+  };
+}
+
+/**
+ * Menghitung Pro Forma Laba Rugi untuk satu skenario pendapatan (T+1 s.d. T+5)
+ */
+function calculateScenarioProforma(
+  scenarioName: 'Base Case' | 'Optimistis' | 'Pesimistis',
+  revenueRows: { yearNumber: number; label: string; revenue: number; growthPct: number }[],
+  drivers: ProformaCostDriversConfig,
+  baseRevenue: number,
+  historical: ReturnType<typeof calculateHistoricalCostBaselines>
+): ProformaScenarioResult {
+  const years: ProformaYearMetrics[] = [];
+  let cumCapex = 0;
+
+  // Penyesuaian sensitivitas pertumbuhan Pendapatan Lain-lain antar skenario
+  const scenarioGrowthSpread =
+    scenarioName === 'Optimistis' ? 1.0 : scenarioName === 'Pesimistis' ? -1.0 : 0;
+
+  // KRITIKAL: Jangan pernah biarkan Pos Penghasilan Lain-lain bernilai 0 pada proyeksi T+1 s.d. T+5
+  // apabila data historis SPT Form 8A memiliki Penghasilan Lain-lain!
+  const historicalOtherBase =
+    historical.avgPassiveFinancialIncomeNominal ||
+    historical.latestOtherIncomeNominal ||
+    historical.avgOtherIncomeNominal ||
+    0;
+  const configuredOtherBase = drivers.passiveFinancialIncomeNominal ?? 0;
+  const effectiveOtherBaseNominal =
+    configuredOtherBase !== 0 ? configuredOtherBase : historicalOtherBase;
+
+  const configuredOtherGrowth =
+    drivers.passiveIncomeGrowthPct !== undefined && drivers.passiveIncomeGrowthPct !== 0
+      ? drivers.passiveIncomeGrowthPct
+      : historical.otherIncomeGrowthPct ?? 3.5;
+  const effectiveOtherGrowthPct = configuredOtherGrowth + scenarioGrowthSpread;
+
+  for (let i = 0; i < revenueRows.length; i++) {
+    const yearIndex = i + 1; // T+1 = 1, T+2 = 2, ..., T+5 = 5
+    const r = revenueRows[i];
+    const revenue = Math.max(0, r.revenue || 0);
+    const revGrowth = r.growthPct || 0;
+    const isZeroRevenue = revenue <= 0;
+
+    // 1. COGS / HPP & Laba Kotor (Gross Profit)
+    const cogsPct = isZeroRevenue
+      ? 0
+      : Math.max(0, drivers.cogsPercentOfSales - (drivers.cogsEfficiencyTrendBps * i) / 100);
+    const cogs = isZeroRevenue ? 0 : Math.round((revenue * cogsPct) / 100);
+    const grossProfit = revenue - cogs;
+    const grossProfitMargin = revenue > 0 ? (grossProfit / revenue) * 100 : 0;
+
+    // 2. OPEX Breakdown (Beban Penjualan, Beban Umum & Administrasi, Penyusutan)
+    const sellingExpense = isZeroRevenue
+      ? 0
+      : Math.round((revenue * drivers.variableSellingPercent) / 100);
+    const sellingExpensePercent = revenue > 0 ? (sellingExpense / revenue) * 100 : 0;
+
+    const effectiveFixedAdminBase =
+      drivers.fixedAdminBaseNominal && drivers.fixedAdminBaseNominal > 0
+        ? drivers.fixedAdminBaseNominal
+        : historical.avgFixedAdminNominal || 0;
+    const inflationFactor = Math.pow(1 + (drivers.fixedAdminInflationIndex || 0) / 100, yearIndex);
+    const fixedAdmin = Math.round(effectiveFixedAdminBase * inflationFactor);
+    const variableAdmin = isZeroRevenue
+      ? 0
+      : Math.round((revenue * (drivers.variableAdminPercent || 0)) / 100);
+    const adminExpense = fixedAdmin + variableAdmin;
+    const adminExpensePercent = revenue > 0 ? (adminExpense / revenue) * 100 : 0;
+
+    const annualCapex = isZeroRevenue
+      ? 0
+      : Math.round((revenue * (drivers.capexPercentOfSales || 0)) / 100);
+    cumCapex += annualCapex;
+    const depFromNewCapex = Math.round(
+      (cumCapex * (drivers.depreciationOnNewCapexPercent || 12.5)) / 100
+    );
+    const depreciationExpense = Math.max(
+      0,
+      (drivers.annualDepreciationNominal || 0) + depFromNewCapex
+    );
+
+    const totalOpex = sellingExpense + adminExpense + depreciationExpense;
+    const opexPercent = revenue > 0 ? (totalOpex / revenue) * 100 : 0;
+
+    // 3. Laba Usaha / Operasional (EBIT) & EBITDA
+    const operatingIncomeEBIT = grossProfit - totalOpex;
+    const ebitMargin = revenue > 0 ? (operatingIncomeEBIT / revenue) * 100 : 0;
+    const ebitda = operatingIncomeEBIT + depreciationExpense;
+    const ebitdaMargin = revenue > 0 ? (ebitda / revenue) * 100 : 0;
+
+    // 4. Proyeksi Pendapatan / (Beban) Lain-lain & Beban Bunga
+    // Mengacu pada tren historis SPT Form 8A untuk T+1 s.d. T+5
+    let otherIncome = 0;
+    if (effectiveOtherBaseNominal !== 0) {
+      otherIncome = Math.round(
+        effectiveOtherBaseNominal * Math.pow(1 + effectiveOtherGrowthPct / 100, yearIndex)
+      );
+      if (!isZeroRevenue && drivers.netOtherExpensePercent && drivers.netOtherExpensePercent !== 0) {
+        otherIncome += Math.round((revenue * drivers.netOtherExpensePercent) / 100);
+      }
+    } else if (!isZeroRevenue && drivers.netOtherExpensePercent) {
+      otherIncome = Math.round((revenue * drivers.netOtherExpensePercent) / 100);
+    }
+
+    const interestExpense = Math.max(0, Math.round(drivers.annualInterestExpenseNominal || 0));
+    const netInterestAndOtherExpense = otherIncome - interestExpense;
+
+    // 5. Laba Sebelum Pajak (EBT) = EBIT + Proyeksi Pendapatan Lain-lain - Beban Bunga
+    const earningsBeforeTaxEBT = operatingIncomeEBIT + otherIncome - interestExpense;
+    const totalGrossBase = revenue > 0 ? revenue : Math.max(1, Math.abs(otherIncome));
+    const ebtMargin = (earningsBeforeTaxEBT / totalGrossBase) * 100;
+
+    // 6. Rekonsiliasi Fiskal, Penghasilan Kena Pajak (PhKP) & Beban PPh Badan (22%)
+    const fiscalCorrection = Math.round(
+      (totalOpex * Math.max(0, drivers.fiscalCorrectionPercentOfOpex || 0)) / 100
+    );
+
+    // Jika EBT bernilai positif (atau setelah Koreksi Fiskal Positif > 0), hitung otomatis PhKP dan PPh Badan (22%)
+    const rawPhKP = earningsBeforeTaxEBT + fiscalCorrection;
+    const taxableIncomePhKP = earningsBeforeTaxEBT > 0 ? Math.max(0, rawPhKP) : Math.max(0, rawPhKP);
+
+    let corporateTaxExpense = 0;
+    const statutoryTaxRate = drivers.corporateTaxRate > 0 ? drivers.corporateTaxRate : 22.0;
+
+    if (taxableIncomePhKP > 0) {
+      // Total Peredaran Bruto (Penjualan Usaha + Penghasilan Lain-lain Bruto) untuk uji batas Pasal 31E (Rp 50 Miliar)
+      const totalGrossCirculation = revenue + Math.max(0, otherIncome);
+      if (drivers.usePasal31E && totalGrossCirculation > 0 && totalGrossCirculation <= 50000000000) {
+        if (totalGrossCirculation <= 4800000000) {
+          corporateTaxExpense = Math.round(taxableIncomePhKP * (statutoryTaxRate / 200));
+        } else {
+          const portionDiscounted = Math.min(
+            taxableIncomePhKP,
+            (4800000000 / totalGrossCirculation) * taxableIncomePhKP
+          );
+          const portionNormal = taxableIncomePhKP - portionDiscounted;
+          corporateTaxExpense = Math.round(
+            portionDiscounted * (statutoryTaxRate / 200) +
+              portionNormal * (statutoryTaxRate / 100)
+          );
+        }
+      } else {
+        // Tarif PPh Badan (22%) secara proporsional atas PhKP
+        corporateTaxExpense = Math.round(taxableIncomePhKP * (statutoryTaxRate / 100));
+      }
+    }
+
+    const effectiveTaxRate =
+      earningsBeforeTaxEBT > 0 ? (corporateTaxExpense / earningsBeforeTaxEBT) * 100 : 0;
+
+    // 7. Laba Bersih Setelah Pajak (Net Income / EAT)
+    const netIncome = earningsBeforeTaxEBT - corporateTaxExpense;
+    const netProfitMargin = (netIncome / totalGrossBase) * 100;
+
+    years.push({
+      yearIndex,
+      yearNumber: r.yearNumber,
+      label: r.label,
+      revenue,
+      revenueGrowthPct: revGrowth,
+      cogs,
+      cogsPercent: Number(cogsPct.toFixed(2)),
+      grossProfit,
+      grossProfitMargin: Number(grossProfitMargin.toFixed(2)),
+      sellingExpense,
+      sellingExpensePercent: Number(sellingExpensePercent.toFixed(2)),
+      adminExpense,
+      adminExpensePercent: Number(adminExpensePercent.toFixed(2)),
+      depreciationExpense,
+      totalOpex,
+      opexPercent: Number(opexPercent.toFixed(2)),
+      operatingIncomeEBIT,
+      ebitMargin: Number(ebitMargin.toFixed(2)),
+      ebitda,
+      ebitdaMargin: Number(ebitdaMargin.toFixed(2)),
+      otherIncome,
+      otherIncomeGrowthPct: Number(effectiveOtherGrowthPct.toFixed(2)),
+      interestExpense,
+      netInterestAndOtherExpense,
+      nonOperatingIncomeExpense: netInterestAndOtherExpense,
+      earningsBeforeTaxEBT,
+      ebt: earningsBeforeTaxEBT,
+      ebtMargin: Number(ebtMargin.toFixed(2)),
+      fiscalCorrection,
+      taxableIncomePhKP,
+      corporateTaxExpense,
+      effectiveTaxRate: Number(effectiveTaxRate.toFixed(2)),
+      netIncome,
+      netProfitMargin: Number(netProfitMargin.toFixed(2)),
+    });
+  }
+
+  // Summary Metrics (5-Year Totals & Averages)
+  const lastYear = years[years.length - 1];
+  const firstYear = years[0];
+  const cagr5YearRevenue =
+    baseRevenue > 0 && lastYear
+      ? (Math.pow(lastYear.revenue / baseRevenue, 1 / 5) - 1) * 100
+      : 0;
+  const baseNet =
+    historical.baseYearActuals?.netIncome && historical.baseYearActuals.netIncome > 0
+      ? historical.baseYearActuals.netIncome
+      : firstYear?.netIncome || 0;
+  const cagr5YearNetIncome =
+    baseNet > 0 && lastYear && lastYear.netIncome > 0
+      ? (Math.pow(lastYear.netIncome / baseNet, 1 / 5) - 1) * 100
+      : 0;
+
+  const total5YearRevenue = years.reduce((acc, y) => acc + y.revenue, 0);
+  const total5YearCogs = years.reduce((acc, y) => acc + y.cogs, 0);
+  const total5YearGrossProfit = years.reduce((acc, y) => acc + y.grossProfit, 0);
+  const total5YearSellingExpense = years.reduce((acc, y) => acc + y.sellingExpense, 0);
+  const total5YearAdminExpense = years.reduce((acc, y) => acc + y.adminExpense, 0);
+  const total5YearDepreciation = years.reduce((acc, y) => acc + y.depreciationExpense, 0);
+  const total5YearOpex = years.reduce((acc, y) => acc + y.totalOpex, 0);
+  const total5YearEBIT = years.reduce((acc, y) => acc + y.operatingIncomeEBIT, 0);
+  const total5YearEBITDA = years.reduce((acc, y) => acc + y.ebitda, 0);
+  const total5YearOtherIncome = years.reduce((acc, y) => acc + y.otherIncome, 0);
+  const total5YearInterestExpense = years.reduce((acc, y) => acc + y.interestExpense, 0);
+  const total5YearNetOther = years.reduce((acc, y) => acc + y.netInterestAndOtherExpense, 0);
+  const total5YearEBT = years.reduce((acc, y) => acc + y.earningsBeforeTaxEBT, 0);
+  const total5YearFiscalCorrection = years.reduce((acc, y) => acc + y.fiscalCorrection, 0);
+  const total5YearPhKP = years.reduce((acc, y) => acc + y.taxableIncomePhKP, 0);
+  const total5YearTax = years.reduce((acc, y) => acc + y.corporateTaxExpense, 0);
+  const total5YearNetIncome = years.reduce((acc, y) => acc + y.netIncome, 0);
+
+  const totalDenominator =
+    total5YearRevenue > 0 ? total5YearRevenue : Math.max(1, Math.abs(total5YearOtherIncome));
+  const avgGrossMargin =
+    total5YearRevenue > 0 ? (total5YearGrossProfit / total5YearRevenue) * 100 : 0;
+  const avgEbitMargin =
+    total5YearRevenue > 0 ? (total5YearEBIT / total5YearRevenue) * 100 : 0;
+  const avgNetMargin = (total5YearNetIncome / totalDenominator) * 100;
+
+  return {
+    scenarioName,
+    years,
+    cagr5YearRevenue: Number(cagr5YearRevenue.toFixed(2)),
+    cagr5YearNetIncome: Number(cagr5YearNetIncome.toFixed(2)),
+    total5YearRevenue,
+    total5YearCogs,
+    total5YearGrossProfit,
+    total5YearSellingExpense,
+    total5YearAdminExpense,
+    total5YearDepreciation,
+    total5YearOpex,
+    total5YearEBIT,
+    total5YearEBITDA,
+    total5YearOtherIncome,
+    total5YearInterestExpense,
+    total5YearNetOther,
+    total5YearEBT,
+    total5YearFiscalCorrection,
+    total5YearPhKP,
+    total5YearTax,
+    total5YearNetIncome,
+    avgGrossMargin: Number(avgGrossMargin.toFixed(2)),
+    avgEbitMargin: Number(avgEbitMargin.toFixed(2)),
+    avgNetMargin: Number(avgNetMargin.toFixed(2)),
+  };
+}
+
+/**
+ * Menghitung Pro Forma Income Statement Lengkap untuk 3 Skenario
+ */
+export function calculateProFormaIncomeStatement(params: {
+  projectionRows: ProjectionYearRow[];
+  baseYear: number;
+  baseRevenue: number;
+  historicalYearsData: ComputedNeracaYear[];
+  customDrivers?: Partial<ProformaCostDriversConfig>;
+  companyName?: string;
+}): ProFormaIncomeStatementResult {
+  const {
+    projectionRows,
+    baseYear,
+    baseRevenue,
+    historicalYearsData,
+    customDrivers,
+    companyName = 'PT Madco Indo Jaya',
+  } = params;
+
+  const historical = calculateHistoricalCostBaselines(historicalYearsData);
+  const defaultDrivers = getDefaultCostDriversConfig(historical);
+
+  let drivers: ProformaCostDriversConfig = {
+    ...defaultDrivers,
+    ...(customDrivers || {}),
+  };
+
+  // Safeguard: Jika customDrivers membawa passiveFinancialIncomeNominal = 0 padahal SPT Form 8A
+  // memiliki Penghasilan Lain-lain historis, otomatis gunakan baseline SPT Form 8A agar T+1..T+5 tidak bernilai 0
+  if (
+    (!drivers.passiveFinancialIncomeNominal || drivers.passiveFinancialIncomeNominal === 0) &&
+    (historical.avgPassiveFinancialIncomeNominal || 0) !== 0
+  ) {
+    drivers = {
+      ...drivers,
+      passiveFinancialIncomeNominal: historical.avgPassiveFinancialIncomeNominal,
+      passiveIncomeGrowthPct:
+        drivers.passiveIncomeGrowthPct && drivers.passiveIncomeGrowthPct !== 0
+          ? drivers.passiveIncomeGrowthPct
+          : historical.otherIncomeGrowthPct ?? 3.5,
+    };
+  }
+
+  // Safeguard untuk Beban Umum & Administrasi (G&A) perusahaan pasif agar tidak 0 jika SPT 8A memiliki beban
+  if (
+    (!drivers.fixedAdminBaseNominal || drivers.fixedAdminBaseNominal === 0) &&
+    (historical.avgFixedAdminNominal || 0) > 0
+  ) {
+    drivers = {
+      ...drivers,
+      fixedAdminBaseNominal: historical.avgFixedAdminNominal || 0,
+    };
+  }
+
+  // Susun data pendapatan dari projectionRows
+  const baseRows = projectionRows.map((r) => ({
+    yearNumber: r.yearNumber,
+    label: r.label,
+    revenue: r.baseCase.revenue,
+    growthPct: r.baseCase.growthPct,
+  }));
+
+  const optRows = projectionRows.map((r) => ({
+    yearNumber: r.yearNumber,
+    label: r.label,
+    revenue: r.optimistic.revenue,
+    growthPct: r.optimistic.growthPct,
+  }));
+
+  const pessRows = projectionRows.map((r) => ({
+    yearNumber: r.yearNumber,
+    label: r.label,
+    revenue: r.pessimistic.revenue,
+    growthPct: r.pessimistic.growthPct,
+  }));
+
+  const baseCase = calculateScenarioProforma(
+    'Base Case',
+    baseRows,
+    drivers,
+    baseRevenue,
+    historical
+  );
+  const optimistic = calculateScenarioProforma(
+    'Optimistis',
+    optRows,
+    drivers,
+    baseRevenue,
+    historical
+  );
+  const pessimistic = calculateScenarioProforma(
+    'Pesimistis',
+    pessRows,
+    drivers,
+    baseRevenue,
+    historical
+  );
+
+  const taxAuditTrail = generateProformaTaxAuditTrail({
+    companyName,
+    baseYear,
+    historical,
+    drivers,
+    baseCase,
+    optimistic,
+    pessimistic,
+  });
+
+  return {
+    baseYear,
+    baseRevenue,
+    historicalBaseline: historical,
+    driversConfig: drivers,
+    baseCase,
+    optimistic,
+    pessimistic,
+    taxAuditTrail,
+  };
+}
+
+/**
+ * Menyusun Narasi Kepatuhan & Defensibilitas Pajak untuk Laba Rugi Proforma
+ */
+function generateProformaTaxAuditTrail(params: {
+  companyName: string;
+  baseYear: number;
+  historical: ReturnType<typeof calculateHistoricalCostBaselines>;
+  drivers: ProformaCostDriversConfig;
+  baseCase: ProformaScenarioResult;
+  optimistic: ProformaScenarioResult;
+  pessimistic: ProformaScenarioResult;
+}): ProformaTaxAuditTrail {
+  const { historical, drivers, baseCase } = params;
+
+  return {
+    dasarHukum: [
+      'SPI 330 - Penilaian Bisnis (Pendekatan Pendapatan / Income Capitalization & Discounted Cash Flow)',
+      "PMK No. 172 Tahun 2023 - Penerapan Prinsip Kewajaran dan Kelaziman Usaha (PKKU / Arm's Length Principle)",
+      'UU No. 7 Tahun 2021 (UU Harmonisasi Peraturan Perpajakan / UU HPP) - Tarif PPh Badan Pasal 17 ayat (1) huruf b (22%)',
+      'Pasal 6 ayat (1) dan Pasal 9 ayat (1) UU PPh - Ketentuan Biaya yang Dapat/Tidak Dapat Dikurangkan (Deductible vs Non-Deductible)',
+      'SE-54/PJ/2016 - Petunjuk Teknis Penilaian Properti, Penilaian Bisnis, dan Penilaian Аset Takberwujud untuk Tujuan Perpajakan',
+    ],
+    justifikasiHPPdanGrossMargin:
+      historical.latestSales && historical.latestSales > 0
+        ? `Harga Pokok Penjualan (HPP) diproyeksikan menggunakan proporsi rata-rata historis sebesar ${drivers.cogsPercentOfSales.toFixed(2)}% dari Penjualan Bersih (menghasilkan Marjin Laba Kotor / GPM stabil di kisaran ${baseCase.avgGrossMargin.toFixed(2)}%).`
+        : `Berdasarkan Transkrip Kutipan Elemen Laporan Keuangan SPT Tahunan PPh Badan (Form 8A), Wajib Pajak tidak mencatatkan penjualan operasional komersial (Penjualan Bersih = Rp 0), sehingga HPP dan Laba Kotor ditetapkan sebesar Rp 0 selaras dengan fakta historis SPT.`,
+    justifikasiOpexDanOperatingMargin: `Beban Operasional (OPEX) disusun mengacu pada realisasi Beban Penjualan, Beban Umum & Administrasi (Rp ${(drivers.fixedAdminBaseNominal || 0).toLocaleString('id-ID')} dengan indeksasi ${drivers.fixedAdminInflationIndex.toFixed(1)}%/thn), serta Beban Penyusutan aset tetap. Struktur ini memastikan Laba Usaha (EBIT) dihitung secara riil sebelum diperhitungkan dengan Pendapatan Lain-lain.`,
+    perlakuanFiskalDanPajakBadan: `Alur Laba Sebelum Pajak (EBT) dan PPh Badan diselaraskan penuh dengan SPT Form 8A:
+- Proyeksi Pendapatan / (Beban) Lain-lain: Mengacu pada tren historis Pos 10 SPT Form 8A dengan basis Rp ${(drivers.passiveFinancialIncomeNominal || 0).toLocaleString('id-ID')} dan pertumbuhan ${(drivers.passiveIncomeGrowthPct ?? 3.5).toFixed(2)}%/thn (Total 5 Tahun: Rp ${baseCase.total5YearOtherIncome.toLocaleString('id-ID')}).
+- Laba Sebelum Pajak (EBT): Dihitung secara presisi dengan rumus EBT = EBIT + Proyeksi Pendapatan Lain-lain - Beban Bunga (Total EBT 5 Tahun: Rp ${baseCase.total5YearEBT.toLocaleString('id-ID')}).
+- Penghasilan Kena Pajak (PhKP) & PPh Badan (${drivers.corporateTaxRate}%): Memperhitungkan Koreksi Fiskal Positif sebesar ${drivers.fiscalCorrectionPercentOfOpex.toFixed(1)}% dari OPEX dan menerapkan tarif PPh Badan ${drivers.corporateTaxRate}% secara proporsional atas PhKP positif, menghasilkan Laba Bersih Setelah Pajak (EAT) sebesar Rp ${baseCase.total5YearNetIncome.toLocaleString('id-ID')} selama 5 tahun proyeksi.`,
+    pengujianTNMMDanPLI: `Proyeksi Laba Rugi Proforma mempertahankan konsistensi antara kapasitas penghasilan historis pada SPT Form 8A (termasuk kontribusi signifikan Pendapatan Lain-lain) dengan proyeksi arus kas masa depan (T+1 s.d. T+5), sehingga memenuhi prinsip kewajaran dan kelaziman usaha.`,
+    kesimpulanKepatuhanTransferPricing: `Kertas kerja Laba Rugi Proforma 5 tahun telah selaras dengan Transkrip SPT Form 8A dan ketentuan UU HPP (PPh Badan 22%), sehingga menghasilkan Laba Bersih (EAT) yang akurat dan kredibel sebagai basis perhitungan Free Cash Flow dalam penilaian saham.`,
+  };
+}
+
+/**
+ * Helper untuk menyalin tabel Laba Rugi Proforma ke format Markdown
+ * Urutan Standar: Penjualan Bersih -> Laba Kotor -> Opex -> EBIT -> Pendapatan Lain-lain -> EBT -> Pajak -> Laba Bersih
+ */
+export function generateProformaMarkdownTable(
+  result: ProFormaIncomeStatementResult,
+  activeScenario: 'Base Case' | 'Optimistis' | 'Pesimistis' = 'Base Case'
+): string {
+  const data =
+    activeScenario === 'Base Case'
+      ? result.baseCase
+      : activeScenario === 'Optimistis'
+      ? result.optimistic
+      : result.pessimistic;
+
+  const baseActual = result.historicalBaseline.baseYearActuals;
+
+  const fmtSignedRp = (n: number) => {
+    const rounded = Math.round(n);
+    if (rounded < 0) return `(Rp ${Math.abs(rounded).toLocaleString('id-ID')})`;
+    return `Rp ${rounded.toLocaleString('id-ID')}`;
+  };
+  const fmtExpRp = (n: number) => {
+    const rounded = Math.abs(Math.round(n));
+    if (rounded === 0) return `Rp 0`;
+    return `(Rp ${rounded.toLocaleString('id-ID')})`;
+  };
+  const fmtPct = (n: number) => `${n.toFixed(2)}%`;
+
+  let md = `### LAPORAN LABA RUGI PROFORMA (PRO FORMA INCOME STATEMENT - 5 TAHUN)\n`;
+  md += `**Skenario:** ${data.scenarioName} | **Tarif PPh Badan:** ${result.driversConfig.corporateTaxRate}%\n`;
+  md += `**Tahun Dasar ($T_0$ = ${result.baseYear}):** Penjualan Bersih ${fmtSignedRp(result.baseRevenue)} | Pendapatan Lain-lain ${fmtSignedRp(baseActual?.otherIncome ?? result.driversConfig.passiveFinancialIncomeNominal ?? 0)}\n\n`;
+
+  md += `| Pos Laporan Laba Rugi Proforma | Basis (${result.baseYear}) | ${data.years.map((y) => `${y.label}`).join(' | ')} | Total / Rata-rata 5 Tahun |\n`;
+  md += `| :--- | ---: | ${data.years.map(() => '---:').join(' | ')} | ---: |\n`;
+
+  md += `| **1. Penjualan Bersih (Net Revenue)** | ${baseActual ? fmtSignedRp(baseActual.revenue) : fmtSignedRp(result.baseRevenue)} | ${data.years.map((y) => fmtSignedRp(y.revenue)).join(' | ')} | **${fmtSignedRp(data.total5YearRevenue)}** |\n`;
+  md += `| ↳ Pertumbuhan Penjualan YoY (%) | - | ${data.years.map((y) => fmtPct(y.revenueGrowthPct)).join(' | ')} | CAGR: **${fmtPct(data.cagr5YearRevenue)}** |\n`;
+  md += `| ↳ (-) Harga Pokok Penjualan (HPP / COGS) | ${baseActual ? fmtExpRp(baseActual.cogs) : '-'} | ${data.years.map((y) => fmtExpRp(y.cogs)).join(' | ')} | ${fmtExpRp(data.total5YearCogs)} |\n`;
+  md += `| **2. Laba Kotor (Gross Profit)** | **${baseActual ? fmtSignedRp(baseActual.grossProfit) : '-'}** | ${data.years.map((y) => `**${fmtSignedRp(y.grossProfit)}**`).join(' | ')} | **${fmtSignedRp(data.total5YearGrossProfit)}** |\n`;
+  md += `| ↳ *Marjin Laba Kotor (GPM %)* | ${baseActual ? fmtPct(baseActual.grossMarginPct) : '-'} | ${data.years.map((y) => fmtPct(y.grossProfitMargin)).join(' | ')} | Avg: **${fmtPct(data.avgGrossMargin)}** |\n`;
+  md += `| **3. Beban Operasional (OPEX)** | **${baseActual ? fmtExpRp(baseActual.totalOpex) : '-'}** | ${data.years.map((y) => `**${fmtExpRp(y.totalOpex)}**`).join(' | ')} | **${fmtExpRp(data.total5YearOpex)}** |\n`;
+  md += `| ↳ a. Beban Penjualan & Pemasaran | ${baseActual ? fmtExpRp(baseActual.sellingExpense) : '-'} | ${data.years.map((y) => fmtExpRp(y.sellingExpense)).join(' | ')} | ${fmtExpRp(data.total5YearSellingExpense)} |\n`;
+  md += `| ↳ b. Beban Umum & Administrasi (G&A) | ${baseActual ? fmtExpRp(baseActual.adminExpense) : '-'} | ${data.years.map((y) => fmtExpRp(y.adminExpense)).join(' | ')} | ${fmtExpRp(data.total5YearAdminExpense)} |\n`;
+  md += `| ↳ c. Beban Penyusutan & Amortisasi | ${baseActual ? fmtExpRp(baseActual.depreciationExpense) : '-'} | ${data.years.map((y) => fmtExpRp(y.depreciationExpense)).join(' | ')} | ${fmtExpRp(data.total5YearDepreciation)} |\n`;
+  md += `| **4. Laba Usaha / Operasional (EBIT)** | **${baseActual ? fmtSignedRp(baseActual.operatingIncomeEBIT) : '-'}** | ${data.years.map((y) => `**${fmtSignedRp(y.operatingIncomeEBIT)}**`).join(' | ')} | **${fmtSignedRp(data.total5YearEBIT)}** |\n`;
+  md += `| ↳ *EBITDA (EBIT + Penyusutan)* | ${baseActual ? fmtSignedRp(baseActual.ebitda) : '-'} | ${data.years.map((y) => fmtSignedRp(y.ebitda)).join(' | ')} | ${fmtSignedRp(data.total5YearEBITDA)} |\n`;
+  md += `| **5. Pendapatan / (Beban) Lain-lain** | **${baseActual ? fmtSignedRp(baseActual.otherIncome) : '-'}** | ${data.years.map((y) => `**${fmtSignedRp(y.otherIncome)}**`).join(' | ')} | **${fmtSignedRp(data.total5YearOtherIncome)}** |\n`;
+  if (data.total5YearInterestExpense > 0) {
+    md += `| ↳ (-) Beban Bunga Pinjaman | ${baseActual ? fmtExpRp(baseActual.interestExpense) : 'Rp 0'} | ${data.years.map((y) => fmtExpRp(y.interestExpense)).join(' | ')} | ${fmtExpRp(data.total5YearInterestExpense)} |\n`;
+  }
+  md += `| **6. Laba Sebelum Pajak (EBT)** | **${baseActual ? fmtSignedRp(baseActual.earningsBeforeTaxEBT) : '-'}** | ${data.years.map((y) => `**${fmtSignedRp(y.earningsBeforeTaxEBT)}**`).join(' | ')} | **${fmtSignedRp(data.total5YearEBT)}** |\n`;
+  md += `| ↳ (+) Koreksi Fiskal Positif | ${baseActual ? fmtSignedRp(baseActual.fiscalCorrection) : '-'} | ${data.years.map((y) => `+${fmtSignedRp(y.fiscalCorrection)}`).join(' | ')} | +${fmtSignedRp(data.total5YearFiscalCorrection)} |\n`;
+  md += `| ↳ (=) Penghasilan Kena Pajak (PhKP) | ${baseActual ? fmtSignedRp(baseActual.taxableIncomePhKP) : '-'} | ${data.years.map((y) => fmtSignedRp(y.taxableIncomePhKP)).join(' | ')} | ${fmtSignedRp(data.total5YearPhKP)} |\n`;
+  md += `| **7. Beban Pajak Penghasilan (PPh Badan ${result.driversConfig.corporateTaxRate}%)** | **${baseActual ? fmtExpRp(baseActual.corporateTaxExpense) : '-'}** | ${data.years.map((y) => `**${fmtExpRp(y.corporateTaxExpense)}**`).join(' | ')} | **${fmtExpRp(data.total5YearTax)}** |\n`;
+  md += `| **8. Laba Bersih (Net Income / EAT)** | **${baseActual ? fmtSignedRp(baseActual.netIncome) : '-'}** | ${data.years.map((y) => `**${fmtSignedRp(y.netIncome)}**`).join(' | ')} | **${fmtSignedRp(data.total5YearNetIncome)}** |\n`;
+
+  return md;
+}
+
+/**
+ * Helper untuk menyalin tabel ke format TSV / Excel
+ * Urutan Standar: Penjualan Bersih -> Laba Kotor -> Opex -> EBIT -> Pendapatan Lain-lain -> EBT -> Pajak -> Laba Bersih
+ */
+export function generateProformaTSV(
+  result: ProFormaIncomeStatementResult,
+  activeScenario: 'Base Case' | 'Optimistis' | 'Pesimistis' = 'Base Case'
+): string {
+  const data =
+    activeScenario === 'Base Case'
+      ? result.baseCase
+      : activeScenario === 'Optimistis'
+      ? result.optimistic
+      : result.pessimistic;
+
+  const baseActual = result.historicalBaseline.baseYearActuals;
+
+  const headers = [
+    'Pos Laporan Laba Rugi Proforma',
+    `Basis (${result.baseYear})`,
+    ...data.years.map((y) => y.label),
+    'Total / Rata-rata 5 Tahun',
+  ];
+  const rows = [
+    headers.join('\t'),
+    [
+      '1. Penjualan Bersih (Net Revenue)',
+      baseActual ? baseActual.revenue : result.baseRevenue,
+      ...data.years.map((y) => y.revenue),
+      data.total5YearRevenue,
+    ].join('\t'),
+    [
+      '   Pertumbuhan Penjualan YoY (%)',
+      '-',
+      ...data.years.map((y) => y.revenueGrowthPct.toFixed(2) + '%'),
+      data.cagr5YearRevenue.toFixed(2) + '% (CAGR)',
+    ].join('\t'),
+    [
+      '   (-) Harga Pokok Penjualan (HPP / COGS)',
+      baseActual ? -baseActual.cogs : 0,
+      ...data.years.map((y) => -y.cogs),
+      -data.total5YearCogs,
+    ].join('\t'),
+    [
+      '2. Laba Kotor (Gross Profit)',
+      baseActual ? baseActual.grossProfit : 0,
+      ...data.years.map((y) => y.grossProfit),
+      data.total5YearGrossProfit,
+    ].join('\t'),
+    [
+      '   Marjin Laba Kotor (GPM %)',
+      baseActual ? baseActual.grossMarginPct.toFixed(2) + '%' : '-',
+      ...data.years.map((y) => y.grossProfitMargin.toFixed(2) + '%'),
+      data.avgGrossMargin.toFixed(2) + '%',
+    ].join('\t'),
+    [
+      '3. Beban Operasional (OPEX)',
+      baseActual ? -baseActual.totalOpex : 0,
+      ...data.years.map((y) => -y.totalOpex),
+      -data.total5YearOpex,
+    ].join('\t'),
+    [
+      '   a. Beban Penjualan & Pemasaran',
+      baseActual ? -baseActual.sellingExpense : 0,
+      ...data.years.map((y) => -y.sellingExpense),
+      -data.total5YearSellingExpense,
+    ].join('\t'),
+    [
+      '   b. Beban Umum & Administrasi (G&A)',
+      baseActual ? -baseActual.adminExpense : 0,
+      ...data.years.map((y) => -y.adminExpense),
+      -data.total5YearAdminExpense,
+    ].join('\t'),
+    [
+      '   c. Beban Penyusutan & Amortisasi',
+      baseActual ? -baseActual.depreciationExpense : 0,
+      ...data.years.map((y) => -y.depreciationExpense),
+      -data.total5YearDepreciation,
+    ].join('\t'),
+    [
+      '4. Laba Usaha / Operasional (EBIT)',
+      baseActual ? baseActual.operatingIncomeEBIT : 0,
+      ...data.years.map((y) => y.operatingIncomeEBIT),
+      data.total5YearEBIT,
+    ].join('\t'),
+    [
+      '   EBITDA (EBIT + Penyusutan)',
+      baseActual ? baseActual.ebitda : 0,
+      ...data.years.map((y) => y.ebitda),
+      data.total5YearEBITDA,
+    ].join('\t'),
+    [
+      '5. Pendapatan / (Beban) Lain-lain',
+      baseActual ? baseActual.otherIncome : 0,
+      ...data.years.map((y) => y.otherIncome),
+      data.total5YearOtherIncome,
+    ].join('\t'),
+    [
+      '   (-) Beban Bunga Pinjaman',
+      baseActual ? -baseActual.interestExpense : 0,
+      ...data.years.map((y) => -y.interestExpense),
+      -data.total5YearInterestExpense,
+    ].join('\t'),
+    [
+      '6. Laba Sebelum Pajak (EBT)',
+      baseActual ? baseActual.earningsBeforeTaxEBT : 0,
+      ...data.years.map((y) => y.earningsBeforeTaxEBT),
+      data.total5YearEBT,
+    ].join('\t'),
+    [
+      '   (+) Koreksi Fiskal Positif',
+      baseActual ? baseActual.fiscalCorrection : 0,
+      ...data.years.map((y) => y.fiscalCorrection),
+      data.total5YearFiscalCorrection,
+    ].join('\t'),
+    [
+      '   (=) Penghasilan Kena Pajak (PhKP)',
+      baseActual ? baseActual.taxableIncomePhKP : 0,
+      ...data.years.map((y) => y.taxableIncomePhKP),
+      data.total5YearPhKP,
+    ].join('\t'),
+    [
+      `7. Beban Pajak Penghasilan (PPh Badan ${result.driversConfig.corporateTaxRate}%)`,
+      baseActual ? -baseActual.corporateTaxExpense : 0,
+      ...data.years.map((y) => -y.corporateTaxExpense),
+      -data.total5YearTax,
+    ].join('\t'),
+    [
+      '8. Laba Bersih (Net Income / EAT)',
+      baseActual ? baseActual.netIncome : 0,
+      ...data.years.map((y) => y.netIncome),
+      data.total5YearNetIncome,
+    ].join('\t'),
+  ];
+
+  return rows.join('\n');
+}

@@ -1,0 +1,204 @@
+export type ValuationStatus = 'Draft' | 'Review' | 'Final';
+
+export interface TaxpayerProfile {
+  id: string;
+  namaWajibPajak: string;
+  npwpBadan: string;
+  kluSektor: string;
+  kluKode: string;
+  sekiSectorId?: number;
+  sekiSectorName?: string;
+  subjekPengalih: string;
+  npwpSubjekPengalih: string;
+  tahunPenilaian: number;
+  tanggalValuasi: string;
+  tanggalTransaksiPengalihan?: string;
+  tujuanPenilaian: string;
+  sahamDialihkan: number;
+  totalSahamBeredar: number;
+  nilaiNominalPerSaham: number;
+  totalModalDisetor: number;
+  persentaseSahamDialihkan: number;
+  statusPengerjaan: ValuationStatus;
+  penilaiNama: string;
+  catatanPenugasan: string;
+  terakhirDiubah: string;
+  nilaiIndikatifTotal?: number;
+  nilaiPerLembarSaham?: number;
+  applyDloc?: boolean;
+  isBungkus?: boolean;
+  bungkusTimestamp?: string;
+  bungkusBy?: string;
+  sektorIndustriDamodaran?: string;
+  selectedSubSectorDamodaran?: string;
+  damodaranBetaUnlevered?: number;
+  damodaranEquityRiskPremium?: number;
+  scrpPct?: number;
+  customRiskFreeRate?: number;
+  customBetaEquity?: number;
+  customCostOfDebt?: number;
+  customMarketRiskPremium?: number;
+}
+
+export interface UserProfile {
+  id: string;
+  email: string;
+  nama: string;
+  role: 'Penilai Bisnis Madya' | 'Penilai Pajak' | 'Auditor Pajak' | 'Administrator' | 'Penilai';
+  nipOrIzin: string;
+  instansi: string;
+  avatarUrl?: string;
+  password?: string;
+}
+
+export const SAMPLE_TAXPAYERS: TaxpayerProfile[] = [
+  {
+    id: 'wp-madco-001',
+    namaWajibPajak: 'PT Madco Indo Jaya',
+    npwpBadan: '01.234.567.8-012.000',
+    kluSektor: 'Industri Pengolahan Makanan & Minuman (Produk Makanan Lainnya)',
+    kluKode: '10799',
+    sekiSectorId: 17,
+    sekiSectorName: '— [17] Industri Makanan dan Minuman',
+    sektorIndustriDamodaran: 'Food Processing',
+    selectedSubSectorDamodaran: 'Food Processing',
+    subjekPengalih: 'PT Madco Corporindo (Holding)',
+    npwpSubjekPengalih: '01.987.654.3-015.000',
+    tahunPenilaian: 2021,
+    tanggalValuasi: '31/12/2021',
+    tanggalTransaksiPengalihan: '31/12/2021',
+    tujuanPenilaian: 'Dokumentasi Penetapan Harga Transfer (Local File TP Doc / PMK 172/2023)',
+    sahamDialihkan: 150000000,
+    totalSahamBeredar: 500000000,
+    nilaiNominalPerSaham: 1000,
+    totalModalDisetor: 500000000000,
+    persentaseSahamDialihkan: 30.0,
+    statusPengerjaan: 'Final',
+    penilaiNama: 'Budi Santoso, S.E., M.Ak., Ak., MAPPI (Cert.)',
+    catatanPenugasan: 'Penilaian saham untuk pengalihan kepemilikan 30% intra-grup afiliasi sesuai Lampiran 8A-6 SPT 1771.',
+    terakhirDiubah: '2026-10-30',
+    nilaiIndikatifTotal: 2103760727320,
+    nilaiPerLembarSaham: 4208,
+  },
+  {
+    id: 'wp-nusantara-002',
+    namaWajibPajak: 'PT Nusantara Agro Perkasa',
+    npwpBadan: '02.456.789.1-034.000',
+    kluSektor: 'Perkebunan Buah Kelapa Sawit',
+    kluKode: '01262',
+    sekiSectorId: 5,
+    sekiSectorName: '—— [5] Tanaman Perkebunan',
+    sektorIndustriDamodaran: 'Farming/Agriculture',
+    selectedSubSectorDamodaran: 'Farming/Agriculture',
+    subjekPengalih: 'Drs. Hendrawan (Orang Pribadi / PSP)',
+    npwpSubjekPengalih: '07.321.654.9-021.000',
+    tahunPenilaian: 2023,
+    tanggalValuasi: '31/12/2023',
+    tanggalTransaksiPengalihan: '31/12/2023',
+    tujuanPenilaian: 'Restrukturisasi Kepemilikan Saham & Pengalihan Hak Afiliasi (Pasal 18 UU PPh)',
+    sahamDialihkan: 100000000,
+    totalSahamBeredar: 250000000,
+    nilaiNominalPerSaham: 2000,
+    totalModalDisetor: 500000000000,
+    persentaseSahamDialihkan: 40.0,
+    statusPengerjaan: 'Review',
+    penilaiNama: 'Dewi Anggraini, S.E., M.Si., BKP',
+    catatanPenugasan: 'Pemeriksaan kepatuhan DER PMK 169 dan rentang kewajaran komparabel perkebunan.',
+    terakhirDiubah: '2026-10-28',
+    nilaiIndikatifTotal: 1450000000000,
+    nilaiPerLembarSaham: 5800,
+  },
+  {
+    id: 'wp-digitallog-003',
+    namaWajibPajak: 'PT Trans Logistik Mandiri',
+    npwpBadan: '03.789.123.4-045.000',
+    kluSektor: 'Pergudangan dan Penyimpanan (Transportasi & Pergudangan Terintegrasi)',
+    kluKode: '52101',
+    sekiSectorId: 46,
+    sekiSectorName: '— [46] Pergudangan dan Jasa Penunjang Angkutan, Pos dan Kurir',
+    sektorIndustriDamodaran: 'Transportation',
+    selectedSubSectorDamodaran: 'Transportation',
+    subjekPengalih: 'Pacific Maritime Holdings Pte. Ltd.',
+    npwpSubjekPengalih: '09.876.543.2-056.000',
+    tahunPenilaian: 2024,
+    tanggalValuasi: '31/12/2024',
+    tanggalTransaksiPengalihan: '31/12/2024',
+    tujuanPenilaian: 'Pemeriksaan Pajak Khusus Transaksi Lintas Batas (Cross-Border Transfer Pricing)',
+    sahamDialihkan: 50000000,
+    totalSahamBeredar: 200000000,
+    nilaiNominalPerSaham: 1000,
+    totalModalDisetor: 200000000000,
+    persentaseSahamDialihkan: 25.0,
+    statusPengerjaan: 'Draft',
+    penilaiNama: 'Budi Santoso, S.E., M.Ak., Ak., MAPPI (Cert.)',
+    catatanPenugasan: 'Input awal data laporan laba rugi dan modal kerja dalam proses rekonsiliasi.',
+    terakhirDiubah: '2026-10-25',
+    nilaiIndikatifTotal: 620000000000,
+    nilaiPerLembarSaham: 3100,
+  },
+];
+
+export const DEFAULT_USER: UserProfile = {
+  id: 'usr-penilai-01',
+  email: 'ptmadcoindojaya@gmail.com',
+  nama: 'Antareja',
+  role: 'Penilai',
+  nipOrIzin: '12345',
+  instansi: '441',
+};
+
+export const USER_942680904: UserProfile = {
+  id: 'usr-942680904',
+  email: '942680904',
+  nama: 'Penilai 942680904',
+  role: 'Penilai',
+  nipOrIzin: '942680904',
+  instansi: '441',
+};
+
+export const USER_ABCD: UserProfile = {
+  id: 'usr-abcd',
+  email: 'abcd',
+  nama: 'Penilai abcd',
+  role: 'Penilai',
+  nipOrIzin: 'abcd',
+  instansi: '441',
+  password: 'abcd',
+};
+
+export const USER_1234: UserProfile = {
+  id: 'usr-1234',
+  email: '1234',
+  nama: 'Penilai 1234',
+  role: 'Penilai',
+  nipOrIzin: '1234',
+  instansi: '441',
+  password: '1234',
+};
+
+export const createEmptyTaxpayer = (penilaiNama: string = ''): TaxpayerProfile => ({
+  id: `wp-${Date.now()}`,
+  namaWajibPajak: '',
+  npwpBadan: '',
+  kluSektor: 'Industri Pengolahan Makanan & Minuman (Produk Makanan Lainnya)',
+  kluKode: '10799',
+  sekiSectorId: 17,
+  sekiSectorName: '— [17] Industri Makanan dan Minuman',
+  sektorIndustriDamodaran: 'Food Processing',
+  selectedSubSectorDamodaran: 'Food Processing',
+  subjekPengalih: '',
+  npwpSubjekPengalih: '',
+  tahunPenilaian: new Date().getFullYear() - 1,
+  tanggalValuasi: `31/12/${new Date().getFullYear() - 1}`,
+  tanggalTransaksiPengalihan: `31/12/${new Date().getFullYear() - 1}`,
+  tujuanPenilaian: 'Penetapan Harga Transfer (PMK 172/2023)',
+  sahamDialihkan: 0,
+  totalSahamBeredar: 0,
+  nilaiNominalPerSaham: 1000,
+  totalModalDisetor: 0,
+  persentaseSahamDialihkan: 0,
+  statusPengerjaan: 'Draft',
+  penilaiNama: penilaiNama || 'Penilai Pajak',
+  catatanPenugasan: '',
+  terakhirDiubah: new Date().toISOString().split('T')[0],
+});

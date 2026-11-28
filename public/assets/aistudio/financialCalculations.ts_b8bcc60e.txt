@@ -1,0 +1,547 @@
+import {
+  NeracaYearData,
+  ComputedNeracaYear,
+  AssetGrowthItem,
+  YearRatios,
+  RatioItem,
+} from '../types/financial';
+
+/**
+ * Menghitung subtotal dan agregat Neraca 8A-6 untuk setiap tahun
+ */
+export function computeNeracaYear(raw: NeracaYearData): ComputedNeracaYear {
+  const r = (key: keyof NeracaYearData) => {
+    const val = raw[key];
+    return typeof val === 'number' && !isNaN(val) ? val : 0;
+  };
+
+  // 1. AKTIVA LANCAR
+  const totalAktivaLancar =
+    r('kasDanSetaraKas') +
+    r('investasiSementara') +
+    r('piutangUsahaPihakKetiga') +
+    r('piutangUsahaPihakIstimewa') +
+    r('piutangLainPihakKetiga') +
+    r('piutangLainPihakIstimewa') -
+    r('penyisihanPiutangRaguRagu') +
+    r('persediaan') +
+    r('bebanDibayarDiMuka') +
+    r('uangMukaPembelian') +
+    r('aktivaLancarLainnya');
+
+  // 2. AKTIVA TIDAK LANCAR
+  const totalAktivaTetapBersih =
+    r('tanahDanBangunan') + r('aktivaTetapLainnya') - r('akumulasiPenyusutan');
+
+  const totalAktivaTidakLancar =
+    r('piutangJangkaPanjang') +
+    totalAktivaTetapBersih +
+    r('investasiPerusahaanAsosiasi') +
+    r('investasiJangkaPanjangLainnya') +
+    r('hartaTidakBerwujud') +
+    r('aktivaPajakTangguhan') +
+    r('aktivaTidakLancarLainnya');
+
+  // JUMLAH AKTIVA
+  const totalAktiva = totalAktivaLancar + totalAktivaTidakLancar;
+
+  // 3. PASIVA - HUTANG LANCAR
+  const totalHutangLancar =
+    r('hutangUsahaPihakKetiga') +
+    r('hutangUsahaPihakIstimewa') +
+    r('hutangBunga') +
+    r('hutangPajak') +
+    r('hutangDeviden') +
+    r('biayaYangMasihHarusDibayar') +
+    r('hutangBank') +
+    r('bagianHutangJangkaPanjangJatuhTempo') +
+    r('uangMukaPelanggan') +
+    r('kewajibanLancarLainnya');
+
+  // 4. PASIVA - KEWAJIBAN TIDAK LANCAR
+  const totalKewajibanTidakLancar =
+    r('hutangBankJangkaPanjang') +
+    r('hutangUsahaJangkaPanjangPihakKetiga') +
+    r('hutangUsahaJangkaPanjangPihakIstimewa') +
+    r('kewajibanPajakTangguhan') +
+    r('kewajibanTidakLancarLainnya');
+
+  // JUMLAH KEWAJIBAN
+  const totalKewajiban = totalHutangLancar + totalKewajibanTidakLancar;
+
+  // 5. EKUITAS
+  const totalEkuitas =
+    r('modalSaham') +
+    r('agioSaham') +
+    r('labaDitahanTahunSebelumnya') +
+    r('labaDitahanTahunIni') +
+    r('ekuitasLainLain');
+
+  // JUMLAH KEWAJIBAN DAN EKUITAS
+  const totalKewajibanDanEkuitas = totalKewajiban + totalEkuitas;
+
+  // Integritas Neraca
+  const selisihNeraca = Math.abs(totalAktiva - totalKewajibanDanEkuitas);
+  const neracaSeimbang = selisihNeraca <= Math.max(1, totalAktiva * 0.0001);
+  const modalKerjaBersih = totalAktivaLancar - totalHutangLancar;
+
+  // Estimasi arus kas & kinerja derived dari neraca
+  const labaBersihDerived = r('labaDitahanTahunIni');
+  const penyusutanDerived = r('akumulasiPenyusutan');
+  const capexDerived = r('tanahDanBangunan') + r('aktivaTetapLainnya');
+  const utangBersihBaruDerived = r('hutangBank') + r('hutangBankJangkaPanjang');
+  const fcfeDerived = labaBersihDerived - modalKerjaBersih * 0.1;
+
+  return {
+    ...raw,
+    totalAktivaLancar,
+    totalAktivaTetapBersih,
+    totalAktivaTidakLancar,
+    totalAktiva,
+    totalHutangLancar,
+    totalKewajibanTidakLancar,
+    totalKewajiban,
+    totalEkuitas,
+    totalKewajibanDanEkuitas,
+    neracaSeimbang,
+    selisihNeraca,
+    modalKerjaBersih,
+    labaBersihDerived,
+    penyusutanDerived,
+    capexDerived,
+    utangBersihBaruDerived,
+    fcfeDerived,
+  };
+}
+
+/**
+ * Menghitung Tren Pertumbuhan Aset dari tahun ke tahun
+ */
+export function computeAssetGrowthTrends(yearsData: ComputedNeracaYear[]): {
+  items: AssetGrowthItem[];
+  cagrTotalAset: number;
+  averageGrowth: number;
+} {
+  const sorted = [...yearsData].sort((a, b) => a.year - b.year);
+
+  const items: AssetGrowthItem[] = sorted.map((current, idx) => {
+    let pertumbuhanNominal = 0;
+    let pertumbuhanPersen = 0;
+
+    if (idx > 0) {
+      const prev = sorted[idx - 1];
+      pertumbuhanNominal = current.totalAktiva - prev.totalAktiva;
+      pertumbuhanPersen = prev.totalAktiva > 0 ? (pertumbuhanNominal / prev.totalAktiva) * 100 : 0;
+    }
+
+    const proporsiAktivaLancar =
+      current.totalAktiva > 0 ? (current.totalAktivaLancar / current.totalAktiva) * 100 : 0;
+    const proporsiAktivaTidakLancar =
+      current.totalAktiva > 0 ? (current.totalAktivaTidakLancar / current.totalAktiva) * 100 : 0;
+
+    return {
+      year: current.year,
+      totalAktiva: current.totalAktiva,
+      aktivaLancar: current.totalAktivaLancar,
+      aktivaTidakLancar: current.totalAktivaTidakLancar,
+      kasDanSetaraKas: current.kasDanSetaraKas,
+      pertumbuhanNominal,
+      pertumbuhanPersen,
+      proporsiAktivaLancar,
+      proporsiAktivaTidakLancar,
+    };
+  });
+
+  // Hitung CAGR
+  let cagrTotalAset = 0;
+  // Cari tahun pertama yang memiliki totalAktiva > 0
+  const activeYears = sorted.filter((d) => d.totalAktiva > 0);
+  if (activeYears.length > 1) {
+    const firstAset = activeYears[0].totalAktiva;
+    const lastAset = activeYears[activeYears.length - 1].totalAktiva;
+    const nYears = activeYears.length - 1;
+    if (firstAset > 0 && lastAset > 0) {
+      cagrTotalAset = (Math.pow(lastAset / firstAset, 1 / nYears) - 1) * 100;
+    }
+  }
+
+  // Rata-rata pertumbuhan tahunan dari tahun-tahun aktif
+  const validGrowths = items
+    .filter((i, idx) => idx > 0 && i.totalAktiva > 0 && items[idx - 1].totalAktiva > 0)
+    .map((i) => i.pertumbuhanPersen);
+
+  const averageGrowth =
+    validGrowths.length > 0 ? validGrowths.reduce((a, b) => a + b, 0) / validGrowths.length : 0;
+
+  return {
+    items,
+    cagrTotalAset,
+    averageGrowth,
+  };
+}
+
+/**
+ * Menghitung rasio keuangan utama dari neraca
+ */
+export function calculateYearRatios(current: ComputedNeracaYear): YearRatios {
+  // 1. Current Ratio
+  const crVal = current.totalHutangLancar > 0 ? current.totalAktivaLancar / current.totalHutangLancar : 0;
+  const currentRatio: RatioItem = {
+    value: crVal,
+    formatted: `${crVal.toFixed(2)}x`,
+    unit: 'kali',
+    benchmark: '≥ 1.50x - 2.00x',
+    status: crVal >= 1.5 ? 'safe' : crVal >= 1.0 ? 'warning' : 'alert',
+    keterangan: crVal >= 1.5
+      ? 'Likuiditas lancar aman untuk melunasi kewajiban jangka pendek.'
+      : 'Rentan likuiditas jangka pendek, liabilitas lancar relatif tinggi.',
+  };
+
+  // 2. Quick Ratio (Acid Test) = (Aktiva Lancar - Persediaan) / Hutang Lancar
+  const qrVal =
+    current.totalHutangLancar > 0
+      ? (current.totalAktivaLancar - current.persediaan) / current.totalHutangLancar
+      : 0;
+  const quickRatio: RatioItem = {
+    value: qrVal,
+    formatted: `${qrVal.toFixed(2)}x`,
+    unit: 'kali',
+    benchmark: '≥ 1.00x',
+    status: qrVal >= 1.0 ? 'safe' : qrVal >= 0.75 ? 'warning' : 'alert',
+    keterangan: qrVal >= 1.0
+      ? 'Aset sangat likuid mencukupi untuk memenuhi kewajiban segera.'
+      : 'Cukup bergantung pada penjualan persediaan untuk melunasi utang lancar.',
+  };
+
+  // 3. Cash Ratio = Kas / Hutang Lancar
+  const cashRVal = current.totalHutangLancar > 0 ? current.kasDanSetaraKas / current.totalHutangLancar : 0;
+  const cashRatio: RatioItem = {
+    value: cashRVal,
+    formatted: `${cashRVal.toFixed(2)}x`,
+    unit: 'kali',
+    benchmark: '≥ 0.20x',
+    status: cashRVal >= 0.2 ? 'safe' : 'warning',
+    keterangan: 'Rasio ketersediaan uang tunai murni terhadap seluruh utang jangka pendek.',
+  };
+
+  // 4. DAR (Debt to Asset Ratio)
+  const darVal = current.totalAktiva > 0 ? (current.totalKewajiban / current.totalAktiva) * 100 : 0;
+  const dar: RatioItem = {
+    value: darVal,
+    formatted: `${darVal.toFixed(1)}%`,
+    unit: '%',
+    benchmark: '≤ 50% - 60%',
+    status: darVal <= 50 ? 'safe' : darVal <= 70 ? 'warning' : 'alert',
+    keterangan: darVal <= 50 ? 'Struktur permodalan konservatif dan sehat.' : 'Porsi utang terhadap aset cukup tinggi.',
+  };
+
+  // 5. DER (Debt to Equity Ratio)
+  const derVal = current.totalEkuitas > 0 ? current.totalKewajiban / current.totalEkuitas : 0;
+  const der: RatioItem = {
+    value: derVal,
+    formatted: `${derVal.toFixed(2)}x`,
+    unit: 'kali',
+    benchmark: '≤ 1.00x - 1.50x',
+    status: derVal <= 1.0 ? 'safe' : derVal <= 2.0 ? 'warning' : 'alert',
+    keterangan: derVal <= 1.0 ? 'Tingkat utang terhadap modal sendiri sangat terkendali.' : 'Tingkat leverage moderat.',
+  };
+
+  // 6. LTDER (Long Term Debt to Equity)
+  const ltderVal = current.totalEkuitas > 0 ? current.totalKewajibanTidakLancar / current.totalEkuitas : 0;
+  const ltder: RatioItem = {
+    value: ltderVal,
+    formatted: `${ltderVal.toFixed(2)}x`,
+    unit: 'kali',
+    benchmark: '≤ 0.80x',
+    status: ltderVal <= 0.8 ? 'safe' : 'warning',
+    keterangan: 'Beban kewajiban jangka panjang terhadap ekuitas pemegang saham.',
+  };
+
+  // 7. Equity Multiplier (Leverage)
+  const emVal = current.totalEkuitas > 0 ? current.totalAktiva / current.totalEkuitas : 1;
+  const equityMultiplier: RatioItem = {
+    value: emVal,
+    formatted: `${emVal.toFixed(2)}x`,
+    unit: 'kali',
+    benchmark: '1.50x - 2.50x',
+    status: emVal <= 2.5 ? 'safe' : 'warning',
+    keterangan: `Pengungkit aset terhadap ekuitas perusahaan sebesar ${emVal.toFixed(2)}x.`,
+  };
+
+  // Skor Kesehatan
+  let score = 50;
+  if (crVal >= 1.5) score += 15; else if (crVal >= 1.0) score += 8; else score -= 10;
+  if (qrVal >= 1.0) score += 10; else if (qrVal < 0.7) score -= 8;
+  if (cashRVal >= 0.2) score += 10;
+  if (derVal <= 1.0 && derVal > 0) score += 15; else if (derVal <= 1.5) score += 8; else score -= 10;
+  if (current.neracaSeimbang) score += 5;
+
+  score = Math.max(10, Math.min(98, score));
+  let healthGrade: 'Sangat Sehat' | 'Sehat' | 'Cukup' | 'Waspada' | 'Kritis' = 'Sehat';
+  if (score >= 80) healthGrade = 'Sangat Sehat';
+  else if (score >= 65) healthGrade = 'Sehat';
+  else if (score >= 50) healthGrade = 'Cukup';
+  else if (score >= 35) healthGrade = 'Waspada';
+  else healthGrade = 'Kritis';
+
+  return {
+    year: current.year,
+    currentRatio,
+    quickRatio,
+    cashRatio,
+    netWorkingCapital: current.modalKerjaBersih,
+    dar,
+    der,
+    ltder,
+    equityMultiplier,
+    overallHealthScore: score,
+    healthGrade,
+  };
+}
+
+export interface FCFEBreakdown {
+  year: number;
+
+  // 1. Laba Bersih & Rincian Subkomponen
+  netIncome: number;
+  penjualanBersih: number;
+  hpp: number;
+  labaKotor: number;
+  bebanOperasional: number;
+  labaUsaha: number;
+  bebanPajak: number;
+
+  // 2. Beban Penyusutan & Rincian Subkomponen
+  depreciation: number;
+  currentAkumulasiPenyusutan: number;
+  prevAkumulasiPenyusutan: number;
+
+  // 3. Belanja Modal (Capex) & Rincian Subkomponen
+  capex: number;
+  currentTanahBangunan: number;
+  prevTanahBangunan: number;
+  deltaTanahBangunan: number;
+  currentAktivaTetapLain: number;
+  prevAktivaTetapLain: number;
+  deltaAktivaTetapLain: number;
+  currentGrossFixed: number;
+  prevGrossFixed: number;
+
+  // 4. Subkomponen Modal Kerja Bersih (ΔNWC)
+  currentTotalAktivaLancar: number;
+  currentKas: number;
+  currentInvestasiSementara: number;
+  currentPiutangStok: number; // Aktiva Lancar - Kas - Investasi Sementara
+  prevPiutangStok: number;
+  deltaPiutangStok: number;
+
+  currentTotalHutangLancar: number;
+  currentHutangBankLancar: number;
+  currentHutangUsaha: number; // Hutang Lancar - Hutang Bank
+  prevHutangUsaha: number;
+  deltaHutangUsaha: number;
+
+  currentNWC: number; // Piutang+Stok - Hutang Usaha
+  prevNWC: number;
+  deltaNWC: number;
+
+  // 5. Penarikan Pinjaman Bersih & Rincian Subkomponen
+  currentHutangBankLancarBorrow: number;
+  prevHutangBankLancarBorrow: number;
+  deltaHutangBankLancarBorrow: number;
+  currentHutangBankJP: number;
+  prevHutangBankJP: number;
+  deltaHutangBankJP: number;
+  currentDebt: number;
+  prevDebt: number;
+  netBorrowing: number;
+
+  // Nilai Akhir FCFE
+  fcfe: number;
+  hasPrevYear: boolean;
+}
+
+/**
+ * Menghitung FCFE (Free Cash Flow to Equity) untuk suatu tahun:
+ * FCFE = Laba Bersih + Penyusutan - Capex - ΔNWC + Penarikan Pinjaman Bersih
+ *
+ * Komponen:
+ * 1. Laba Bersih (Penjualan - HPP - Beban Ops - Pajak)
+ * 2. Penyusutan (ΔAkumulasi Penyusutan)
+ * 3. Belanja Modal (ΔAktiva Tetap Kotor: Tanah & Bangunan + Aktiva Tetap Lainnya)
+ * 4. ΔNWC (Piutang+Stok - Hutang Usaha)
+ * 5. Penarikan Pinjaman Bersih (ΔHutang Bank Jangka Pendek + ΔHutang Bank Jangka Panjang)
+ */
+export function computeFCFEForYear(
+  current: ComputedNeracaYear,
+  prev?: ComputedNeracaYear
+): FCFEBreakdown {
+  const netIncome = current.labaBersih || current.labaDitahanTahunIni || 0;
+  const penjualanBersih = current.penjualanBersih || 0;
+  const hpp = current.hpp || 0;
+  const labaKotor = current.labaKotor || (penjualanBersih > 0 ? penjualanBersih - hpp : 0);
+  const bebanOperasional = (current.bebanPenjualan || 0) + (current.bebanUmumDanAdministrasi || 0);
+  const labaUsaha = current.labaUsaha || 0;
+  const bebanPajak = current.bebanPajak || 0;
+
+  // 2. Penyusutan: delta akumulasi penyusutan (Akun No. 15)
+  const currentDepr = current.akumulasiPenyusutan || 0;
+  const prevDepr = prev ? prev.akumulasiPenyusutan || 0 : 0;
+  const depreciation = prev ? Math.max(0, currentDepr - prevDepr) : currentDepr;
+
+  // 3. Capex: delta aktiva tetap kotor (Tanah & Bangunan No. 13 + Aktiva Tetap Lainnya No. 14)
+  const currentTanahBangunan = current.tanahDanBangunan || 0;
+  const prevTanahBangunan = prev ? prev.tanahDanBangunan || 0 : 0;
+  const deltaTanahBangunan = prev ? currentTanahBangunan - prevTanahBangunan : currentTanahBangunan;
+
+  const currentAktivaTetapLain = current.aktivaTetapLainnya || 0;
+  const prevAktivaTetapLain = prev ? prev.aktivaTetapLainnya || 0 : 0;
+  const deltaAktivaTetapLain = prev ? currentAktivaTetapLain - prevAktivaTetapLain : currentAktivaTetapLain;
+
+  const currentGrossFixed = currentTanahBangunan + currentAktivaTetapLain;
+  const prevGrossFixed = prevTanahBangunan + prevAktivaTetapLain;
+  const capex = prev ? Math.max(0, currentGrossFixed - prevGrossFixed) : currentGrossFixed;
+
+  // 4. Subkomponen Modal Kerja Bersih (ΔNWC)
+  const currentTotalAktivaLancar = current.totalAktivaLancar || 0;
+  const currentKas = current.kasDanSetaraKas || 0;
+  const currentInvestasiSementara = current.investasiSementara || 0;
+
+  // Subkomponen "Piutang+Stok": semua komponen aktiva lancar KECUALI "Kas dan Setara Kas" dan "Investasi Sementara"
+  const currentPiutangStok = currentTotalAktivaLancar - currentKas - currentInvestasiSementara;
+  const prevPiutangStok = prev
+    ? (prev.totalAktivaLancar || 0) - (prev.kasDanSetaraKas || 0) - (prev.investasiSementara || 0)
+    : 0;
+  const deltaPiutangStok = prev ? currentPiutangStok - prevPiutangStok : currentPiutangStok;
+
+  // Subkomponen "Hutang Usaha": seluruh Hutang Lancar KECUALI "Hutang Bank"
+  const currentTotalHutangLancar = current.totalHutangLancar || 0;
+  const currentHutangBankLancar = current.hutangBank || 0;
+  const currentHutangUsaha = currentTotalHutangLancar - currentHutangBankLancar;
+  const prevHutangUsaha = prev
+    ? (prev.totalHutangLancar || 0) - (prev.hutangBank || 0)
+    : 0;
+  const deltaHutangUsaha = prev ? currentHutangUsaha - prevHutangUsaha : currentHutangUsaha;
+
+  // Modal Kerja Bersih Operasional = "Piutang+Stok" - "Hutang Usaha"
+  const currentNWC = currentPiutangStok - currentHutangUsaha;
+  const prevNWC = prev ? prevPiutangStok - prevHutangUsaha : 0;
+  const deltaNWC = prev ? currentNWC - prevNWC : currentNWC;
+
+  // 5. Penarikan Pinjaman Bersih: delta hutang bank jangka pendek & panjang berbunga
+  const currentHutangBankLancarBorrow = current.hutangBank || 0;
+  const prevHutangBankLancarBorrow = prev ? prev.hutangBank || 0 : 0;
+  const deltaHutangBankLancarBorrow = prev
+    ? currentHutangBankLancarBorrow - prevHutangBankLancarBorrow
+    : currentHutangBankLancarBorrow;
+
+  const currentHutangBankJP = current.hutangBankJangkaPanjang || 0;
+  const prevHutangBankJP = prev ? prev.hutangBankJangkaPanjang || 0 : 0;
+  const deltaHutangBankJP = prev ? currentHutangBankJP - prevHutangBankJP : currentHutangBankJP;
+
+  const currentDebt = currentHutangBankLancarBorrow + currentHutangBankJP;
+  const prevDebt = prevHutangBankLancarBorrow + prevHutangBankJP;
+  const netBorrowing = prev ? currentDebt - prevDebt : currentDebt;
+
+  // FCFE = Net Income + Depreciation - Capex - ΔNWC + Net Borrowing
+  const fcfe = netIncome + depreciation - capex - deltaNWC + netBorrowing;
+
+  return {
+    year: current.year,
+    netIncome,
+    penjualanBersih,
+    hpp,
+    labaKotor,
+    bebanOperasional,
+    labaUsaha,
+    bebanPajak,
+    depreciation,
+    currentAkumulasiPenyusutan: currentDepr,
+    prevAkumulasiPenyusutan: prevDepr,
+    capex,
+    currentTanahBangunan,
+    prevTanahBangunan,
+    deltaTanahBangunan,
+    currentAktivaTetapLain,
+    prevAktivaTetapLain,
+    deltaAktivaTetapLain,
+    currentGrossFixed,
+    prevGrossFixed,
+    currentTotalAktivaLancar,
+    currentKas,
+    currentInvestasiSementara,
+    currentPiutangStok,
+    prevPiutangStok,
+    deltaPiutangStok,
+    currentTotalHutangLancar,
+    currentHutangBankLancar,
+    currentHutangUsaha,
+    prevHutangUsaha,
+    deltaHutangUsaha,
+    currentNWC,
+    prevNWC,
+    deltaNWC,
+    currentHutangBankLancarBorrow,
+    prevHutangBankLancarBorrow,
+    deltaHutangBankLancarBorrow,
+    currentHutangBankJP,
+    prevHutangBankJP,
+    deltaHutangBankJP,
+    currentDebt,
+    prevDebt,
+    netBorrowing,
+    fcfe,
+    hasPrevYear: Boolean(prev),
+  };
+}
+
+/**
+ * Format Angka Rupiah
+ */
+export function formatCurrency(
+  val: number,
+  unit: 'full' | 'thousands' | 'millions' | 'billions' = 'full',
+  decimals = 1
+): string {
+  let divider = 1;
+  let suffix = '';
+
+  switch (unit) {
+    case 'billions':
+      divider = 1_000_000_000;
+      suffix = ' M';
+      break;
+    case 'millions':
+      divider = 1_000_000;
+      suffix = ' Jt';
+      break;
+    case 'thousands':
+      divider = 1_000;
+      suffix = ' Rb';
+      break;
+    case 'full':
+    default:
+      divider = 1;
+      suffix = '';
+      break;
+  }
+
+  const scaled = val / divider;
+  const isNegative = scaled < 0;
+  const abs = Math.abs(scaled);
+
+  const formattedNumber = abs.toLocaleString('id-ID', {
+    minimumFractionDigits: unit === 'full' ? 0 : decimals,
+    maximumFractionDigits: unit === 'full' ? 0 : decimals,
+  });
+
+  if (isNegative) {
+    return `(${formattedNumber}${suffix})`;
+  }
+  return `${formattedNumber}${suffix}`;
+}
+
+export function formatPercent(val: number, decimals = 1, showPlus = true): string {
+  const prefix = showPlus && val > 0 ? '+' : '';
+  return `${prefix}${val.toFixed(decimals)}%`;
+}

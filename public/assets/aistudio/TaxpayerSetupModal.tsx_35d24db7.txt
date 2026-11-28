@@ -1,0 +1,1089 @@
+import React, { useState, useEffect, useMemo, useRef } from 'react';
+import { TaxpayerProfile } from '../types/taxpayer';
+import { POPULAR_SECTORS } from '../utils/revenueProjection';
+import {
+  getDamodaranIndustries,
+  calculateDamodaranIndustrySpread,
+} from '../utils/damodaranData';
+import {
+  lookupKluByCode,
+  searchKluSuggestions,
+  normalizeToDdMmYyyy,
+  ddMmYyyyToIsoDate,
+  KluLookupResult,
+} from '../utils/kluDatabase';
+import { loadTaxpayerFinancials } from '../utils/storageManager';
+import {
+  X,
+  Building2,
+  FileText,
+  Layers,
+  Calendar,
+  CheckCircle2,
+  Save,
+  Globe,
+  TrendingUp,
+  Sparkles,
+  Search,
+} from 'lucide-react';
+
+interface TaxpayerSetupModalProps {
+  isOpen: boolean;
+  onClose: () => void;
+  onSave: (taxpayer: TaxpayerProfile) => void;
+  initialData?: TaxpayerProfile | null;
+}
+
+export const TaxpayerSetupModal: React.FC<TaxpayerSetupModalProps> = ({
+  isOpen,
+  onClose,
+  onSave,
+  initialData,
+}) => {
+  const [namaWajibPajak, setNamaWajibPajak] = useState('');
+  const [npwpBadan, setNpwpBadan] = useState('');
+  const [kluKode, setKluKode] = useState('');
+  const [kluSektor, setKluSektor] = useState('');
+  const [sekiSectorId, setSekiSectorId] = useState<number | undefined>(undefined);
+  const [sekiSectorName, setSekiSectorName] = useState<string>('');
+  const [sektorIndustriDamodaran, setSektorIndustriDamodaran] = useState<string>('');
+
+  const [subjekPengalih, setSubjekPengalih] = useState('');
+  const [npwpSubjekPengalih, setNpwpSubjekPengalih] = useState('');
+  const [tahunPenilaian, setTahunPenilaian] = useState<number>(new Date().getFullYear() - 1);
+  const [tanggalTransaksiPengalihan, setTanggalTransaksiPengalihan] = useState('');
+  const [tujuanPenilaian, setTujuanPenilaian] = useState(
+    'Penetapan Nilai Pasar Wajar Pengalihan Saham Bukan Go-Public (Pasal 10 UU PPh)'
+  );
+
+  const [sahamDialihkan, setSahamDialihkan] = useState<number>(0);
+  const [totalSahamBeredar, setTotalSahamBeredar] = useState<number>(0);
+  const [nilaiNominalPerSaham, setNilaiNominalPerSaham] = useState<number>(0);
+
+  const [sahamDialihkanStr, setSahamDialihkanStr] = useState<string>('');
+  const [totalSahamBeredarStr, setTotalSahamBeredarStr] = useState<string>('');
+  const [nilaiNominalStr, setNilaiNominalStr] = useState<string>('');
+
+  const [modalSahamNeracaT0, setModalSahamNeracaT0] = useState<number>(0);
+  const [showKluSuggestions, setShowKluSuggestions] = useState<boolean>(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+
+  const datePickerRef = useRef<HTMLInputElement | null>(null);
+
+  // Daftar seluruh sektor industri Damodaran
+  const damodaranIndustries = useMemo(() => getDamodaranIndustries(), []);
+
+  // Rekomendasi real-time berdasarkan Kode KLU 5 digit
+  const kluRecommendation = useMemo<KluLookupResult | null>(() => {
+    return lookupKluByCode(kluKode);
+  }, [kluKode]);
+
+  // Daftar saran KLU saat mengetik kode/kata kunci
+  const kluSuggestions = useMemo(() => {
+    if (!kluKode || kluKode.trim().length < 2) return [];
+    return searchKluSuggestions(kluKode, 6);
+  }, [kluKode]);
+
+  // Parameter Beta Unlevered & ERP Damodaran sesuai sektor dan tahun buku penilaian
+  const damodaranMetrics = useMemo(() => {
+    if (!sektorIndustriDamodaran) return null;
+    return calculateDamodaranIndustrySpread(
+      sektorIndustriDamodaran,
+      tahunPenilaian || 2024,
+      'rating'
+    );
+  }, [sektorIndustriDamodaran, tahunPenilaian]);
+
+  useEffect(() => {
+    if (initialData) {
+      setNamaWajibPajak(initialData.namaWajibPajak || '');
+      setNpwpBadan(initialData.npwpBadan || '');
+      const initKluKode = initialData.kluKode || '';
+      setKluKode(initKluKode);
+
+      const lookup = lookupKluByCode(initKluKode);
+      setKluSektor(initialData.kluSektor || lookup?.description || '');
+
+      // Sektor SEKI Tabel VII.1
+      const resolvedSekiId = initialData.sekiSectorId ?? lookup?.sekiSectorId;
+      setSekiSectorId(resolvedSekiId);
+      const foundSeki = POPULAR_SECTORS.find((s) => s.no === resolvedSekiId);
+      setSekiSectorName(
+        initialData.sekiSectorName ||
+          (foundSeki ? foundSeki.nameId : lookup?.sekiSectorName || '')
+      );
+
+      // Sektor Industri Damodaran
+      const resolvedDamodaran =
+        initialData.sektorIndustriDamodaran ||
+        initialData.selectedSubSectorDamodaran ||
+        lookup?.damodaranSector ||
+        '';
+      setSektorIndustriDamodaran(resolvedDamodaran);
+
+      setSubjekPengalih(initialData.subjekPengalih || '');
+      setNpwpSubjekPengalih(initialData.npwpSubjekPengalih || '');
+
+      const baseYr = initialData.tahunPenilaian || new Date().getFullYear() - 1;
+      setTahunPenilaian(baseYr);
+
+      const rawTanggal =
+        initialData.tanggalTransaksiPengalihan ||
+        initialData.tanggalValuasi ||
+        `31/12/${baseYr}`;
+      setTanggalTransaksiPengalihan(normalizeToDdMmYyyy(rawTanggal));
+
+      setTujuanPenilaian(
+        initialData.tujuanPenilaian ||
+          'Penetapan Nilai Pasar Wajar Pengalihan Saham Bukan Go-Public (Pasal 10 UU PPh)'
+      );
+
+      // Cek apakah ada data Modal Saham dari Neraca T0 untuk sinkronisasi otomatis bila diperlukan
+      let neracaModalSaham = 0;
+      if (initialData.id) {
+        const finList = loadTaxpayerFinancials(initialData.id, baseYr);
+        const sortedFin = [...finList].sort((a, b) => a.year - b.year);
+        const latestFin = sortedFin.find((f) => f.year === baseYr) || sortedFin[sortedFin.length - 1];
+        if (latestFin && latestFin.modalSaham > 0) {
+          neracaModalSaham = latestFin.modalSaham;
+        }
+      }
+      setModalSahamNeracaT0(neracaModalSaham);
+
+      const sNominal = initialData.nilaiNominalPerSaham ?? 0;
+      let sTotal = initialData.totalSahamBeredar ?? 0;
+      if (sTotal <= 0 && neracaModalSaham > 0 && sNominal > 0) {
+        sTotal = Math.round(neracaModalSaham / sNominal);
+      }
+      const sDialihkan = initialData.sahamDialihkan ?? 0;
+
+      setSahamDialihkan(sDialihkan);
+      setTotalSahamBeredar(sTotal);
+      setNilaiNominalPerSaham(sNominal);
+
+      setSahamDialihkanStr(
+        sDialihkan > 0 ? new Intl.NumberFormat('id-ID').format(sDialihkan) : ''
+      );
+      setTotalSahamBeredarStr(
+        sTotal > 0 ? new Intl.NumberFormat('id-ID').format(sTotal) : ''
+      );
+      setNilaiNominalStr(
+        sNominal > 0 ? new Intl.NumberFormat('id-ID').format(sNominal) : ''
+      );
+    } else {
+      // Mode "+ Tambah Penugasan Penilaian Saham Baru": Kosongkan seluruh isian form
+      const defaultYr = new Date().getFullYear() - 1;
+      setNamaWajibPajak('');
+      setNpwpBadan('');
+      setKluKode('');
+      setKluSektor('');
+      setSekiSectorId(undefined);
+      setSekiSectorName('');
+      setSektorIndustriDamodaran('');
+      setSubjekPengalih('');
+      setNpwpSubjekPengalih('');
+      setTahunPenilaian(defaultYr);
+      setTanggalTransaksiPengalihan('');
+      setTujuanPenilaian(
+        'Penetapan Nilai Pasar Wajar Pengalihan Saham Bukan Go-Public (Pasal 10 UU PPh)'
+      );
+
+      setModalSahamNeracaT0(0);
+      setSahamDialihkan(0);
+      setTotalSahamBeredar(0);
+      setNilaiNominalPerSaham(0);
+
+      setSahamDialihkanStr('');
+      setTotalSahamBeredarStr('');
+      setNilaiNominalStr('');
+    }
+    setShowKluSuggestions(false);
+    setErrors({});
+  }, [initialData, isOpen]);
+
+  // Handler saat Kode KLU diketik: Auto-fill Deskripsi Sektor Usaha, SEKI VII.1, dan Sektor Damodaran
+  const handleKluKodeChange = (rawVal: string) => {
+    const cleanVal = rawVal.replace(/[^\d]/g, '').slice(0, 5);
+    setKluKode(cleanVal);
+    setShowKluSuggestions(cleanVal.length >= 2 && cleanVal.length < 5);
+
+    const matched = lookupKluByCode(cleanVal);
+    if (matched) {
+      // 1. Auto-fill Deskripsi Sektor Industri
+      setKluSektor(matched.description);
+
+      // 2. Auto-select Rekomendasi Sektor SEKI Tabel VII.1 Bank Indonesia
+      setSekiSectorId(matched.sekiSectorId);
+      const foundSeki = POPULAR_SECTORS.find((s) => s.no === matched.sekiSectorId);
+      setSekiSectorName(foundSeki ? foundSeki.nameId : matched.sekiSectorName);
+
+      // 3. Auto-select Rekomendasi Sektor Industri Damodaran
+      setSektorIndustriDamodaran(matched.damodaranSector);
+      setShowKluSuggestions(false);
+    }
+  };
+
+  const handleSelectKluSuggestion = (item: KluLookupResult) => {
+    setKluKode(item.code);
+    setKluSektor(item.description);
+    setSekiSectorId(item.sekiSectorId);
+    const foundSeki = POPULAR_SECTORS.find((s) => s.no === item.sekiSectorId);
+    setSekiSectorName(foundSeki ? foundSeki.nameId : item.sekiSectorName);
+    setSektorIndustriDamodaran(item.damodaranSector);
+    setShowKluSuggestions(false);
+  };
+
+  // Handler Input Tanggal Transaksi Pengalihan dengan format otomatis dd/mm/yyyy
+  const handleTanggalTransaksiChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const raw = e.target.value;
+    // Izinkan user mengetik angka dan otomatis format dd/mm/yyyy
+    const digits = raw.replace(/\D/g, '').slice(0, 8);
+    let formatted = digits;
+    if (digits.length > 4) {
+      formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}/${digits.slice(4, 8)}`;
+    } else if (digits.length > 2) {
+      formatted = `${digits.slice(0, 2)}/${digits.slice(2, 4)}`;
+    }
+    setTanggalTransaksiPengalihan(formatted);
+    if (errors.tanggalTransaksiPengalihan) {
+      setErrors((prev) => ({ ...prev, tanggalTransaksiPengalihan: '' }));
+    }
+  };
+
+  // Handler dari native calendar picker ke format dd/mm/yyyy
+  const handleNativeDateSelect = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const isoVal = e.target.value; // yyyy-mm-dd
+    if (!isoVal) return;
+    const ddmmyyyy = normalizeToDdMmYyyy(isoVal);
+    setTanggalTransaksiPengalihan(ddmmyyyy);
+    if (errors.tanggalTransaksiPengalihan) {
+      setErrors((prev) => ({ ...prev, tanggalTransaksiPengalihan: '' }));
+    }
+  };
+
+  // Derived Calculations
+  const calculatedTotalModalDisetor = totalSahamBeredar * nilaiNominalPerSaham;
+  const calculatedPersentase =
+    totalSahamBeredar > 0 ? (sahamDialihkan / totalSahamBeredar) * 100 : 0;
+  const calculatedNominalDialihkan = sahamDialihkan * nilaiNominalPerSaham;
+
+  // Handlers untuk input angka struktur saham (murni manual atau sinkronisasi neraca tanpa preset)
+  const handleSahamDialihkanChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const cleanDigits = e.target.value.replace(/\D/g, '');
+    if (!cleanDigits) {
+      setSahamDialihkanStr('');
+      setSahamDialihkan(0);
+      return;
+    }
+    const num = parseInt(cleanDigits, 10);
+    setSahamDialihkan(num);
+    setSahamDialihkanStr(new Intl.NumberFormat('id-ID').format(num));
+    if (errors.sahamDialihkan) {
+      setErrors((prev) => ({ ...prev, sahamDialihkan: '' }));
+    }
+  };
+
+  const handleTotalSahamChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const cleanDigits = e.target.value.replace(/\D/g, '');
+    if (!cleanDigits) {
+      setTotalSahamBeredarStr('');
+      setTotalSahamBeredar(0);
+      return;
+    }
+    const num = parseInt(cleanDigits, 10);
+    setTotalSahamBeredar(num);
+    setTotalSahamBeredarStr(new Intl.NumberFormat('id-ID').format(num));
+    if (errors.totalSahamBeredar) {
+      setErrors((prev) => ({ ...prev, totalSahamBeredar: '' }));
+    }
+  };
+
+  const handleNilaiNominalChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const cleanDigits = e.target.value.replace(/\D/g, '');
+    if (!cleanDigits) {
+      setNilaiNominalStr('');
+      setNilaiNominalPerSaham(0);
+      return;
+    }
+    const num = parseInt(cleanDigits, 10);
+    setNilaiNominalPerSaham(num);
+    setNilaiNominalStr(new Intl.NumberFormat('id-ID').format(num));
+
+    // Jika Total Saham Beredar masih kosong tetapi data Modal Saham Neraca tersedia, hitung otomatis
+    if (totalSahamBeredar <= 0 && modalSahamNeracaT0 > 0 && num > 0) {
+      const autoTotalShares = Math.round(modalSahamNeracaT0 / num);
+      if (autoTotalShares > 0) {
+        setTotalSahamBeredar(autoTotalShares);
+        setTotalSahamBeredarStr(new Intl.NumberFormat('id-ID').format(autoTotalShares));
+      }
+    }
+
+    if (errors.nilaiNominalPerSaham) {
+      setErrors((prev) => ({ ...prev, nilaiNominalPerSaham: '' }));
+    }
+  };
+
+  // Sinkronisasi dari Modal Saham Neraca (apabila tersedia di Neraca 8A-6)
+  const handleSyncFromBalanceSheet = () => {
+    if (modalSahamNeracaT0 <= 0) return;
+    const parVal = nilaiNominalPerSaham > 0 ? nilaiNominalPerSaham : 1000;
+    const derivedShares = Math.round(modalSahamNeracaT0 / parVal);
+    setNilaiNominalPerSaham(parVal);
+    setNilaiNominalStr(new Intl.NumberFormat('id-ID').format(parVal));
+    setTotalSahamBeredar(derivedShares);
+    setTotalSahamBeredarStr(new Intl.NumberFormat('id-ID').format(derivedShares));
+  };
+
+  if (!isOpen) return null;
+
+  const validate = () => {
+    const newErrors: Record<string, string> = {};
+    if (!namaWajibPajak.trim()) {
+      newErrors.namaWajibPajak = 'Nama Wajib Pajak wajib diisi';
+    }
+    if (!npwpBadan.trim()) {
+      newErrors.npwpBadan = 'NPWP Badan Usaha wajib diisi';
+    }
+    if (!subjekPengalih.trim()) {
+      newErrors.subjekPengalih = 'Pihak yang mengalihkan saham wajib diisi';
+    }
+    if (!tanggalTransaksiPengalihan.trim()) {
+      newErrors.tanggalTransaksiPengalihan =
+        'Tanggal Transaksi Pengalihan wajib diisi (format dd/mm/yyyy)';
+    } else if (!/^\d{2}\/\d{2}\/\d{4}$/.test(tanggalTransaksiPengalihan.trim())) {
+      newErrors.tanggalTransaksiPengalihan =
+        'Format tanggal harus dd/mm/yyyy (contoh: 31/12/2023)';
+    }
+    if (!totalSahamBeredar || totalSahamBeredar <= 0) {
+      newErrors.totalSahamBeredar = 'Total saham beredar wajib diisi (minimal 1 lembar)';
+    }
+    if (!sahamDialihkan || sahamDialihkan <= 0) {
+      newErrors.sahamDialihkan = 'Jumlah saham yang dialihkan wajib diisi (minimal 1 lembar)';
+    } else if (totalSahamBeredar > 0 && sahamDialihkan > totalSahamBeredar) {
+      newErrors.sahamDialihkan = `Saham dialihkan (${new Intl.NumberFormat('id-ID').format(
+        sahamDialihkan
+      )}) melebihi total saham beredar (${new Intl.NumberFormat('id-ID').format(
+        totalSahamBeredar
+      )})`;
+    }
+    if (!nilaiNominalPerSaham || nilaiNominalPerSaham <= 0) {
+      newErrors.nilaiNominalPerSaham = 'Nilai nominal per lembar wajib diisi (minimal Rp 1)';
+    }
+
+    setErrors(newErrors);
+    return Object.keys(newErrors).length === 0;
+  };
+
+  const handleSave = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!validate()) return;
+
+    const cleanTanggalTransaksi = normalizeToDdMmYyyy(tanggalTransaksiPengalihan.trim());
+
+    const updatedProfile: TaxpayerProfile = {
+      id: initialData?.id || `wp-${Date.now()}`,
+      namaWajibPajak: namaWajibPajak.trim(),
+      npwpBadan: npwpBadan.trim(),
+      kluSektor: kluSektor.trim(),
+      kluKode: kluKode.trim(),
+      sekiSectorId,
+      sekiSectorName,
+      sektorIndustriDamodaran: sektorIndustriDamodaran || undefined,
+      selectedSubSectorDamodaran: sektorIndustriDamodaran || undefined,
+      damodaranBetaUnlevered:
+        damodaranMetrics?.unleveredBeta ?? initialData?.damodaranBetaUnlevered,
+      damodaranEquityRiskPremium:
+        damodaranMetrics?.erp ?? initialData?.damodaranEquityRiskPremium,
+      subjekPengalih: subjekPengalih.trim(),
+      npwpSubjekPengalih: npwpSubjekPengalih.trim(),
+      tahunPenilaian,
+      tanggalValuasi: cleanTanggalTransaksi,
+      tanggalTransaksiPengalihan: cleanTanggalTransaksi,
+      tujuanPenilaian,
+      sahamDialihkan,
+      totalSahamBeredar,
+      nilaiNominalPerSaham,
+      totalModalDisetor: calculatedTotalModalDisetor,
+      persentaseSahamDialihkan: Number(calculatedPersentase.toFixed(2)),
+      statusPengerjaan: initialData?.statusPengerjaan || 'Draft',
+      penilaiNama: initialData?.penilaiNama || 'Tim Penilai Pajak',
+      catatanPenugasan: initialData?.catatanPenugasan || '',
+      terakhirDiubah: new Date().toISOString().split('T')[0],
+      nilaiIndikatifTotal: initialData?.nilaiIndikatifTotal,
+      nilaiPerLembarSaham: initialData?.nilaiPerLembarSaham,
+      applyDloc:
+        initialData?.applyDloc !== undefined
+          ? initialData.applyDloc
+          : Number(calculatedPersentase.toFixed(2)) < 50,
+      isBungkus: initialData?.isBungkus,
+      bungkusTimestamp: initialData?.bungkusTimestamp,
+      bungkusBy: initialData?.bungkusBy,
+      scrpPct: initialData?.scrpPct,
+      customRiskFreeRate: initialData?.customRiskFreeRate,
+      customBetaEquity: initialData?.customBetaEquity,
+      customCostOfDebt: initialData?.customCostOfDebt,
+      customMarketRiskPremium: initialData?.customMarketRiskPremium,
+    };
+
+    onSave(updatedProfile);
+    onClose();
+  };
+
+  const selectedSekiOption = POPULAR_SECTORS.find((s) => s.no === sekiSectorId);
+
+  return (
+    <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-slate-900/70 backdrop-blur-xs overflow-y-auto">
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-2xl w-full max-w-3xl overflow-hidden my-8">
+        {/* Modal Header */}
+        <div className="px-6 py-4 bg-gradient-to-r from-emerald-600 via-teal-600 to-indigo-600 text-white flex items-center justify-between">
+          <div className="flex items-center gap-2.5">
+            <div className="p-2 bg-white/20 rounded-xl backdrop-blur-xs">
+              <Building2 className="w-5 h-5 text-white" />
+            </div>
+            <div>
+              <h3 className="text-base font-bold">
+                {initialData
+                  ? 'Perbarui Profil Wajib Pajak & Objek Penilaian'
+                  : 'Tambah Penugasan Penilaian Saham Baru'}
+              </h3>
+              <p className="text-xs text-emerald-100">
+                Formulir Parameter Awal Sesuai Standar SPI 330 & Ketentuan Transfer Pricing (PMK 172/2023)
+              </p>
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={onClose}
+            className="p-1 rounded-lg text-white/80 hover:text-white hover:bg-white/10 transition-colors"
+          >
+            <X className="w-5 h-5" />
+          </button>
+        </div>
+
+        {/* Modal Form */}
+        <form onSubmit={handleSave} className="p-6 space-y-6 max-h-[78vh] overflow-y-auto">
+          {/* Bagian 1: Data Identitas Objek & Subjek */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
+                <FileText className="w-4 h-4 text-emerald-600" />
+                <span>1. Data Identitas Wajib Pajak & Pihak yang Mengalihkan</span>
+              </span>
+              <span className="text-[11px] text-slate-400">Wajib Diisi</span>
+            </div>
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 text-xs">
+              {/* Nama Wajib Pajak */}
+              <div className="space-y-1 sm:col-span-2">
+                <label className="font-semibold text-slate-700 dark:text-slate-300">
+                  Nama Wajib Pajak Badan (Objek Saham yang Dinilai): <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={namaWajibPajak}
+                  onChange={(e) => setNamaWajibPajak(e.target.value)}
+                  placeholder="Contoh: PT Madco Indo Jaya"
+                  className={`w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl text-xs text-slate-900 dark:text-slate-100 font-medium focus:ring-2 focus:ring-emerald-500 ${
+                    errors.namaWajibPajak
+                      ? 'border-red-500'
+                      : 'border-slate-300 dark:border-slate-700'
+                  }`}
+                />
+                {errors.namaWajibPajak && (
+                  <p className="text-[11px] text-red-500">{errors.namaWajibPajak}</p>
+                )}
+              </div>
+
+              {/* NPWP Badan */}
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700 dark:text-slate-300">
+                  NPWP Badan Usaha (16/15 Digit): <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={npwpBadan}
+                  onChange={(e) => setNpwpBadan(e.target.value)}
+                  placeholder="01.234.567.8-012.000"
+                  className={`w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl text-xs font-mono text-slate-900 dark:text-slate-100 ${
+                    errors.npwpBadan
+                      ? 'border-red-500'
+                      : 'border-slate-300 dark:border-slate-700'
+                  }`}
+                />
+                {errors.npwpBadan && (
+                  <p className="text-[11px] text-red-500">{errors.npwpBadan}</p>
+                )}
+              </div>
+
+              {/* KLU & Auto-Fill Sektor Usaha (Bagian 1) */}
+              <div className="space-y-1 relative">
+                <div className="flex items-center justify-between">
+                  <label className="font-semibold text-slate-700 dark:text-slate-300">
+                    KLU / Sektor Usaha (5 Digit):
+                  </label>
+                  {kluRecommendation && (
+                    <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-semibold flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" />
+                      Auto-Fill Aktif
+                    </span>
+                  )}
+                </div>
+                <div className="flex gap-2">
+                  <div className="relative w-28 shrink-0">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      maxLength={5}
+                      value={kluKode}
+                      onChange={(e) => handleKluKodeChange(e.target.value)}
+                      onFocus={() => {
+                        if (kluKode.length >= 2 && kluKode.length < 5) {
+                          setShowKluSuggestions(true);
+                        }
+                      }}
+                      onBlur={() => {
+                        setTimeout(() => setShowKluSuggestions(false), 180);
+                      }}
+                      placeholder="Kode (10799)"
+                      className="w-full px-2.5 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300 focus:ring-2 focus:ring-emerald-500"
+                    />
+                    <Search className="w-3 h-3 text-slate-400 absolute right-2.5 top-2.5 pointer-events-none" />
+                  </div>
+                  <input
+                    type="text"
+                    value={kluSektor}
+                    onChange={(e) => setKluSektor(e.target.value)}
+                    placeholder="Deskripsi Sektor Industri (Terisi Otomatis)"
+                    className="flex-1 px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                {/* Dropdown Saran KLU saat mengetik sebagian digit */}
+                {showKluSuggestions && kluSuggestions.length > 0 && (
+                  <div className="absolute left-0 right-0 top-full mt-1 z-30 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl shadow-lg max-h-48 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-700/60">
+                    {kluSuggestions.map((item) => (
+                      <button
+                        key={item.code}
+                        type="button"
+                        onClick={() => handleSelectKluSuggestion(item)}
+                        className="w-full text-left px-3 py-2 hover:bg-emerald-50 dark:hover:bg-slate-700/70 transition-colors flex items-center justify-between gap-2"
+                      >
+                        <div className="truncate">
+                          <span className="font-mono font-bold text-emerald-600 dark:text-emerald-400 mr-2">
+                            {item.code}
+                          </span>
+                          <span className="text-slate-700 dark:text-slate-200 text-[11px]">
+                            {item.description}
+                          </span>
+                        </div>
+                        <span className="text-[10px] text-slate-400 shrink-0 font-mono">
+                          {item.damodaranSector}
+                        </span>
+                      </button>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              {/* Bagian 2: Rekomendasi Otomatis & Dropdown Sektor SEKI Tabel VII.1 Bank Indonesia */}
+              <div className="space-y-2 sm:col-span-2 bg-indigo-50/50 dark:bg-indigo-950/20 p-3.5 rounded-xl border border-indigo-100 dark:border-indigo-900/40">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <label className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 text-xs">
+                    <Globe className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400" />
+                    <span>Sektor Lapangan Usaha (SEKI Tabel VII.1 Bank Indonesia):</span>
+                  </label>
+                  <span className="text-[10px] text-indigo-600 dark:text-indigo-400 font-semibold bg-indigo-100 dark:bg-indigo-900/60 px-2 py-0.5 rounded w-fit">
+                    Acuan Otomatis Proyeksi Pendapatan
+                  </span>
+                </div>
+
+                {/* Teks / Badge Rekomendasi Sektor SEKI berdasarkan KLU */}
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-indigo-100/80 dark:bg-indigo-900/40 border border-indigo-200/70 dark:border-indigo-800/60">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-indigo-900 dark:text-indigo-200">
+                    <Sparkles className="w-3.5 h-3.5 text-indigo-600 dark:text-indigo-400 shrink-0" />
+                    <span>
+                      Rekomendasi Sektor SEKI:{' '}
+                      <strong className="font-bold text-indigo-700 dark:text-indigo-300">
+                        {kluRecommendation
+                          ? kluRecommendation.sekiSectorName
+                          : 'Masukkan 5 Digit Kode KLU untuk Rekomendasi Otomatis'}
+                      </strong>
+                    </span>
+                  </div>
+                  {kluRecommendation && sekiSectorId !== kluRecommendation.sekiSectorId && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setSekiSectorId(kluRecommendation.sekiSectorId);
+                        const found = POPULAR_SECTORS.find(
+                          (s) => s.no === kluRecommendation.sekiSectorId
+                        );
+                        setSekiSectorName(
+                          found ? found.nameId : kluRecommendation.sekiSectorName
+                        );
+                      }}
+                      className="text-[10px] font-bold text-indigo-600 dark:text-indigo-300 hover:underline shrink-0"
+                    >
+                      Gunakan Rekomendasi
+                    </button>
+                  )}
+                </div>
+
+                <select
+                  value={sekiSectorId ?? ''}
+                  onChange={(e) => {
+                    const val = e.target.value ? parseInt(e.target.value, 10) : undefined;
+                    setSekiSectorId(val);
+                    const found = POPULAR_SECTORS.find((s) => s.no === val);
+                    setSekiSectorName(found ? found.nameId : '');
+                  }}
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 font-medium focus:ring-2 focus:ring-indigo-500"
+                >
+                  <option value="">
+                    -- Pilih Sektor Lapangan Usaha SEKI VII.1 (Bisa Diubah Manual oleh Penilai) --
+                  </option>
+                  {POPULAR_SECTORS.map((sec) => (
+                    <option key={sec.no} value={sec.no}>
+                      {sec.nameId} (YoY 2024: +{sec.nominalGrowth2024}%, CAGR: +
+                      {sec.cagr2020_2024}%)
+                    </option>
+                  ))}
+                </select>
+
+                {selectedSekiOption && (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                    <span className="px-2 py-0.5 rounded bg-indigo-100 dark:bg-indigo-900/60 text-indigo-700 dark:text-indigo-300 font-mono font-semibold">
+                      Benchmark SEKI: YoY 2024: +{selectedSekiOption.nominalGrowth2024}% | CAGR: +
+                      {selectedSekiOption.cagr2020_2024}%
+                    </span>
+                    <span>
+                      Dropdown tetap fleksibel dan dapat disesuaikan secara manual oleh Penilai.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Bagian 3: Rekomendasi Otomatis & Dropdown Sektor Industri Damodaran */}
+              <div className="space-y-2 sm:col-span-2 bg-emerald-50/50 dark:bg-emerald-950/20 p-3.5 rounded-xl border border-emerald-100 dark:border-emerald-900/40">
+                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-1">
+                  <label className="font-semibold text-slate-800 dark:text-slate-200 flex items-center gap-1.5 text-xs">
+                    <TrendingUp className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
+                    <span>Sektor Industri Damodaran (Perhitungan Beta & ERP):</span>
+                  </label>
+                  <span className="text-[10px] text-emerald-700 dark:text-emerald-300 font-semibold bg-emerald-100 dark:bg-emerald-900/60 px-2 py-0.5 rounded w-fit">
+                    Acuan Otomatis Unlevered Beta & ERP (WACC)
+                  </span>
+                </div>
+
+                {/* Teks / Badge Rekomendasi Sektor Damodaran berdasarkan KLU */}
+                <div className="flex items-center justify-between gap-2 px-2.5 py-1.5 rounded-lg bg-emerald-100/80 dark:bg-emerald-900/40 border border-emerald-200/70 dark:border-emerald-800/60">
+                  <div className="flex items-center gap-1.5 text-[11px] font-medium text-emerald-900 dark:text-emerald-200">
+                    <Sparkles className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400 shrink-0" />
+                    <span>
+                      Rekomendasi Sektor Damodaran:{' '}
+                      <strong className="font-bold text-emerald-700 dark:text-emerald-300">
+                        {kluRecommendation
+                          ? kluRecommendation.damodaranSector
+                          : 'Masukkan 5 Digit Kode KLU untuk Rekomendasi Otomatis'}
+                      </strong>
+                    </span>
+                  </div>
+                  {kluRecommendation &&
+                    sektorIndustriDamodaran !== kluRecommendation.damodaranSector && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setSektorIndustriDamodaran(kluRecommendation.damodaranSector)
+                        }
+                        className="text-[10px] font-bold text-emerald-700 dark:text-emerald-300 hover:underline shrink-0"
+                      >
+                        Gunakan Rekomendasi
+                      </button>
+                    )}
+                </div>
+
+                <select
+                  value={sektorIndustriDamodaran}
+                  onChange={(e) => setSektorIndustriDamodaran(e.target.value)}
+                  className="w-full px-3 py-2 bg-white dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100 font-medium focus:ring-2 focus:ring-emerald-500"
+                >
+                  <option value="">
+                    -- Pilih Sektor Industri Damodaran (Bisa Diubah Manual oleh Penilai) --
+                  </option>
+                  {damodaranIndustries.map((ind) => (
+                    <option key={ind} value={ind}>
+                      {ind}
+                    </option>
+                  ))}
+                </select>
+
+                {damodaranMetrics && (
+                  <div className="flex flex-wrap items-center gap-2 pt-0.5 text-[11px] text-slate-600 dark:text-slate-400">
+                    <span className="px-2 py-0.5 rounded bg-emerald-100 dark:bg-emerald-900/60 text-emerald-700 dark:text-emerald-300 font-mono font-semibold">
+                      Unlevered Beta ({tahunPenilaian}): {damodaranMetrics.unleveredBeta.toFixed(2)}{' '}
+                      | ERP Indonesia: {damodaranMetrics.erp.toFixed(2)}%
+                    </span>
+                    <span>
+                      Digunakan otomatis pada modul Makroekonomi, CAPM, dan Diskonto WACC.
+                    </span>
+                  </div>
+                )}
+              </div>
+
+              {/* Subjek Pengalih */}
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700 dark:text-slate-300">
+                  Subjek / Pihak yang Mengalihkan Saham: <span className="text-red-500">*</span>
+                </label>
+                <input
+                  type="text"
+                  required
+                  value={subjekPengalih}
+                  onChange={(e) => setSubjekPengalih(e.target.value)}
+                  placeholder="Pemegang Saham Pengendali / PT Induk"
+                  className={`w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl text-xs text-slate-900 dark:text-slate-100 ${
+                    errors.subjekPengalih
+                      ? 'border-red-500'
+                      : 'border-slate-300 dark:border-slate-700'
+                  }`}
+                />
+                {errors.subjekPengalih && (
+                  <p className="text-[11px] text-red-500">{errors.subjekPengalih}</p>
+                )}
+              </div>
+
+              {/* NPWP Subjek Pengalih */}
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700 dark:text-slate-300">
+                  NPWP Pihak yang Mengalihkan:
+                </label>
+                <input
+                  type="text"
+                  value={npwpSubjekPengalih}
+                  onChange={(e) => setNpwpSubjekPengalih(e.target.value)}
+                  placeholder="01.987.654.3-015.000"
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-mono text-slate-900 dark:text-slate-100"
+                />
+              </div>
+
+              {/* Bagian 4: Tahun Buku Penilaian & Tanggal Transaksi Pengalihan */}
+              <div className="space-y-3">
+                {/* Tahun Buku Penilaian */}
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700 dark:text-slate-300">
+                    Tahun Buku Penilaian (Valuation Base Year):
+                  </label>
+                  <input
+                    type="number"
+                    min="2000"
+                    max="2035"
+                    value={tahunPenilaian || ''}
+                    onChange={(e) =>
+                      setTahunPenilaian(
+                        e.target.value === '' ? 2024 : Number(e.target.value)
+                      )
+                    }
+                    className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs font-mono font-bold text-emerald-700 dark:text-emerald-300 focus:ring-2 focus:ring-emerald-500"
+                  />
+                </div>
+
+                {/* Tanggal Transaksi Pengalihan (Format dd/mm/yyyy) di bawah Tahun Buku Penilaian */}
+                <div className="space-y-1">
+                  <label className="font-semibold text-slate-700 dark:text-slate-300 flex items-center justify-between">
+                    <span>
+                      Tanggal Transaksi Pengalihan: <span className="text-red-500">*</span>
+                    </span>
+                    <span className="text-[10px] font-mono text-emerald-600 dark:text-emerald-400">
+                      Format: dd/mm/yyyy
+                    </span>
+                  </label>
+                  <div className="relative flex items-center">
+                    <input
+                      type="text"
+                      inputMode="numeric"
+                      required
+                      value={tanggalTransaksiPengalihan}
+                      onChange={handleTanggalTransaksiChange}
+                      placeholder="dd/mm/yyyy (Contoh: 31/12/2023)"
+                      className={`w-full pl-3 pr-9 py-2 bg-slate-50 dark:bg-slate-800 border rounded-xl text-xs font-mono font-semibold text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-emerald-500 ${
+                        errors.tanggalTransaksiPengalihan
+                          ? 'border-red-500'
+                          : 'border-slate-300 dark:border-slate-700'
+                      }`}
+                    />
+                    <button
+                      type="button"
+                      onClick={() => datePickerRef.current?.showPicker?.()}
+                      title="Pilih dari Kalender"
+                      className="absolute right-2.5 p-1 text-slate-400 hover:text-emerald-600 dark:hover:text-emerald-400 transition-colors"
+                    >
+                      <Calendar className="w-4 h-4" />
+                    </button>
+                    <input
+                      ref={datePickerRef}
+                      type="date"
+                      value={ddMmYyyyToIsoDate(tanggalTransaksiPengalihan)}
+                      onChange={handleNativeDateSelect}
+                      className="sr-only"
+                      tabIndex={-1}
+                    />
+                  </div>
+                  {errors.tanggalTransaksiPengalihan ? (
+                    <p className="text-[11px] text-red-500">
+                      {errors.tanggalTransaksiPengalihan}
+                    </p>
+                  ) : (
+                    <p className="text-[10px] text-slate-500 dark:text-slate-400 leading-tight">
+                      Digunakan secara resmi sebagai <strong>Tanggal Penilaian</strong> pada cetakan Laporan Penilaian (terpisah dari Tanggal Laporan).
+                    </p>
+                  )}
+                </div>
+              </div>
+
+              {/* Tujuan Penilaian */}
+              <div className="space-y-1">
+                <label className="font-semibold text-slate-700 dark:text-slate-300">
+                  Tujuan & Dasar Penugasan:
+                </label>
+                <select
+                  value={tujuanPenilaian}
+                  onChange={(e) => setTujuanPenilaian(e.target.value)}
+                  className="w-full px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl text-xs text-slate-900 dark:text-slate-100"
+                >
+                  <option value="Dokumentasi Penetapan Harga Transfer (Local File TP Doc / PMK 172/2023)">
+                    Dokumentasi Transfer Pricing (Local File TP Doc / PMK 172/2023)
+                  </option>
+                  <option value="Restrukturisasi Kepemilikan Saham & Pengalihan Hak Afiliasi (Pasal 18 UU PPh)">
+                    Restrukturisasi Saham Afiliasi (Pasal 18 UU PPh / UU HPP)
+                  </option>
+                  <option value="Pemeriksaan Pajak Khusus Transaksi Pengalihan Saham (Tax Audit Defence)">
+                    Pemeriksaan Pajak Transaksi Saham (Tax Audit Defence)
+                  </option>
+                  <option value="Penetapan Nilai Pasar Wajar Pengalihan Saham Bukan Go-Public (Pasal 10 UU PPh)">
+                    Nilai Pasar Wajar Saham Non-Tbk (Pasal 10 UU PPh)
+                  </option>
+                </select>
+              </div>
+            </div>
+          </div>
+
+          {/* Bagian 5: Penyederhanaan Data Lembar & Struktur Permodalan Saham (Tanpa Preset) */}
+          <div className="space-y-4">
+            <div className="flex items-center justify-between pb-2 border-b border-slate-200 dark:border-slate-800">
+              <span className="text-xs font-bold text-slate-900 dark:text-slate-100 uppercase tracking-wider flex items-center gap-1.5">
+                <Layers className="w-4 h-4 text-indigo-600" />
+                <span>2. Data Lembar & Struktur Permodalan Saham</span>
+              </span>
+              <div className="flex items-center gap-2">
+                {modalSahamNeracaT0 > 0 && (
+                  <button
+                    type="button"
+                    onClick={handleSyncFromBalanceSheet}
+                    className="text-[11px] font-semibold text-emerald-600 dark:text-emerald-400 hover:underline"
+                  >
+                    Sinkronkan Modal Saham Neraca (Rp{' '}
+                    {new Intl.NumberFormat('id-ID').format(modalSahamNeracaT0)})
+                  </button>
+                )}
+                <span className="text-[11px] text-indigo-600 dark:text-indigo-400 font-medium">
+                  Input Manual / Otomatis Neraca
+                </span>
+              </div>
+            </div>
+
+            <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
+              {/* Jumlah Saham Dialihkan */}
+              <div className="space-y-1.5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-slate-800 dark:text-slate-200">
+                    Saham Dialihkan: <span className="text-red-500">*</span>
+                  </label>
+                  <span className="text-[10px] text-emerald-600 dark:text-emerald-400 font-bold font-mono">
+                    {calculatedPersentase.toFixed(2)}%
+                  </span>
+                </div>
+                <div className="relative">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    value={sahamDialihkanStr}
+                    onChange={handleSahamDialihkanChange}
+                    placeholder="Masukkan jumlah lembar"
+                    className={`w-full px-3 py-2 bg-white dark:bg-slate-900 border rounded-xl text-xs font-mono font-bold text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-emerald-500 ${
+                      errors.sahamDialihkan
+                        ? 'border-red-500'
+                        : 'border-slate-300 dark:border-slate-700'
+                    }`}
+                  />
+                  <span className="absolute right-3 top-2 text-[10px] text-slate-400 pointer-events-none">
+                    Lbr
+                  </span>
+                </div>
+                {errors.sahamDialihkan && (
+                  <p className="text-[11px] text-red-500 font-medium">
+                    {errors.sahamDialihkan}
+                  </p>
+                )}
+                <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center justify-between pt-0.5">
+                  <span>Terbilang:</span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">
+                    {sahamDialihkan >= 1e6
+                      ? `${(sahamDialihkan / 1e6).toLocaleString('id-ID', {
+                          maximumFractionDigits: 2,
+                        })} Juta Lbr`
+                      : `${new Intl.NumberFormat('id-ID').format(sahamDialihkan)} Lembar`}
+                  </span>
+                </div>
+              </div>
+
+              {/* Total Saham Beredar */}
+              <div className="space-y-1.5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-slate-800 dark:text-slate-200">
+                    Total Saham Beredar: <span className="text-red-500">*</span>
+                  </label>
+                  <span className="text-[10px] text-slate-400">100% Saham</span>
+                </div>
+                <div className="relative">
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    value={totalSahamBeredarStr}
+                    onChange={handleTotalSahamChange}
+                    placeholder="Masukkan total lembar"
+                    className={`w-full px-3 py-2 bg-white dark:bg-slate-900 border rounded-xl text-xs font-mono font-bold text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-indigo-500 ${
+                      errors.totalSahamBeredar
+                        ? 'border-red-500'
+                        : 'border-slate-300 dark:border-slate-700'
+                    }`}
+                  />
+                  <span className="absolute right-3 top-2 text-[10px] text-slate-400 pointer-events-none">
+                    Lbr
+                  </span>
+                </div>
+                {errors.totalSahamBeredar && (
+                  <p className="text-[11px] text-red-500 font-medium">
+                    {errors.totalSahamBeredar}
+                  </p>
+                )}
+                <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center justify-between pt-0.5">
+                  <span>Terbilang:</span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">
+                    {totalSahamBeredar >= 1e6
+                      ? `${(totalSahamBeredar / 1e6).toLocaleString('id-ID', {
+                          maximumFractionDigits: 2,
+                        })} Juta Lbr`
+                      : `${new Intl.NumberFormat('id-ID').format(totalSahamBeredar)} Lembar`}
+                  </span>
+                </div>
+              </div>
+
+              {/* Nilai Nominal Per Saham */}
+              <div className="space-y-1.5 p-3.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700/80">
+                <div className="flex items-center justify-between">
+                  <label className="font-bold text-slate-800 dark:text-slate-200">
+                    Nominal per Lembar: <span className="text-red-500">*</span>
+                  </label>
+                  <span className="text-[10px] text-slate-400">Par Value</span>
+                </div>
+                <div className="relative">
+                  <span className="absolute left-3 top-2 text-xs font-semibold text-slate-400 pointer-events-none">
+                    Rp
+                  </span>
+                  <input
+                    type="text"
+                    inputMode="numeric"
+                    required
+                    value={nilaiNominalStr}
+                    onChange={handleNilaiNominalChange}
+                    placeholder="Masukkan nilai nominal"
+                    className={`w-full pl-8 pr-3 py-2 bg-white dark:bg-slate-900 border rounded-xl text-xs font-mono font-bold text-slate-900 dark:text-slate-100 focus:ring-2 focus:ring-emerald-500 ${
+                      errors.nilaiNominalPerSaham
+                        ? 'border-red-500'
+                        : 'border-slate-300 dark:border-slate-700'
+                    }`}
+                  />
+                </div>
+                {errors.nilaiNominalPerSaham && (
+                  <p className="text-[11px] text-red-500 font-medium">
+                    {errors.nilaiNominalPerSaham}
+                  </p>
+                )}
+                <div className="text-[10px] text-slate-500 dark:text-slate-400 flex items-center justify-between pt-0.5">
+                  <span>Terbilang:</span>
+                  <span className="font-semibold text-slate-700 dark:text-slate-300">
+                    {nilaiNominalPerSaham > 0
+                      ? `Rp ${new Intl.NumberFormat('id-ID').format(nilaiNominalPerSaham)}`
+                      : 'Rp 0'}
+                  </span>
+                </div>
+              </div>
+            </div>
+
+            {/* Banner Hasil Perhitungan Otomatis Struktur Permodalan */}
+            <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 bg-slate-100 dark:bg-slate-800/80 rounded-xl text-xs">
+              <div>
+                <span className="text-slate-500 text-[11px] block">
+                  Porsi Saham yang Dinilai (%):
+                </span>
+                <span className="text-base font-extrabold font-mono text-emerald-600 dark:text-emerald-400">
+                  {calculatedPersentase.toFixed(2)}%
+                </span>
+                <span className="text-[10px] text-slate-400 block">
+                  {new Intl.NumberFormat('id-ID').format(sahamDialihkan)} dari{' '}
+                  {new Intl.NumberFormat('id-ID').format(totalSahamBeredar)} lembar
+                </span>
+              </div>
+
+              <div>
+                <span className="text-slate-500 text-[11px] block">
+                  Total Modal Disetor (Paid-up):
+                </span>
+                <span className="text-base font-extrabold font-mono text-slate-900 dark:text-slate-100">
+                  Rp {new Intl.NumberFormat('id-ID').format(calculatedTotalModalDisetor)}
+                </span>
+                <span className="text-[10px] text-slate-400 block">
+                  Akun Modal Saham Neraca 8A-6
+                </span>
+              </div>
+
+              <div>
+                <span className="text-slate-500 text-[11px] block">
+                  Nilai Nominal Pengalihan:
+                </span>
+                <span className="text-base font-extrabold font-mono text-indigo-600 dark:text-indigo-400">
+                  Rp {new Intl.NumberFormat('id-ID').format(calculatedNominalDialihkan)}
+                </span>
+                <span className="text-[10px] text-slate-400 block">
+                  Par Value Saham Dialihkan
+                </span>
+              </div>
+            </div>
+          </div>
+
+          {/* Modal Footer (Bagian 6 dibersihkan: Status, Nama Penilai, & Catatan telah dihapus) */}
+          <div className="flex items-center justify-end gap-3 pt-4 border-t border-slate-200 dark:border-slate-800">
+            <button
+              type="button"
+              onClick={onClose}
+              className="px-4 py-2 text-xs font-semibold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-xl transition-colors"
+            >
+              Batal
+            </button>
+            <button
+              type="submit"
+              className="px-5 py-2.5 text-xs font-bold text-white bg-gradient-to-r from-emerald-600 to-teal-600 hover:from-emerald-700 hover:to-teal-700 rounded-xl shadow-sm transition-all flex items-center gap-1.5"
+            >
+              <Save className="w-4 h-4" />
+              <span>Simpan & Terapkan Profil Penilaian</span>
+            </button>
+          </div>
+        </form>
+      </div>
+    </div>
+  );
+};
