@@ -14,6 +14,17 @@ const LOGS_KEY = 'valuasipajak_activity_logs_v1';
 
 export const DEFAULT_ADMIN_USERNAME = 'admin';
 export const DEFAULT_ADMIN_INITIAL_PASSWORD = 'Admin123!';
+export const DEFAULT_PENILAI_INITIAL_PASSWORD = 'badakjawa';
+
+const DEFAULT_PENILAI_SEEDS: ReadonlyArray<{
+  username: string;
+  fullName: string;
+  role: UserRole;
+}> = [
+  { username: 'penilai1', fullName: 'Penilai 1', role: 'user' },
+  { username: 'penilai2', fullName: 'Penilai 2', role: 'user' },
+  { username: 'penilai3', fullName: 'Penilai 3', role: 'user' },
+];
 
 function readJson<T>(key: string, fallback: T): T {
   try {
@@ -38,31 +49,56 @@ function saveUsers(users: LocalUser[]): void {
 }
 
 /**
- * Seeds 1 default Admin account when localStorage has no users yet.
+ * Seeds default Admin account and 3 default User (Penilai) accounts (`penilai1`, `penilai2`, `penilai3`)
+ * when missing in localStorage, without ever overwriting existing accounts, password resets, or status changes.
  */
 export async function ensureDefaultAdminSeeded(): Promise<{ seededNow: boolean; users: LocalUser[] }> {
   const existing = getUsers();
-  if (existing.length > 0) {
+  const existingUsernames = new Set(existing.map((u) => u.username.toLowerCase()));
+  const now = new Date().toISOString();
+  const newlySeeded: LocalUser[] = [];
+
+  if (existing.length === 0) {
+    const { hash, salt } = await hashPassword(DEFAULT_ADMIN_INITIAL_PASSWORD);
+    newlySeeded.push({
+      id: generateId('usr'),
+      username: DEFAULT_ADMIN_USERNAME,
+      fullName: 'Administrator Penilai Utama',
+      role: 'admin',
+      passwordHash: hash,
+      passwordSalt: salt,
+      isActive: true,
+      isDefaultAdmin: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    existingUsernames.add(DEFAULT_ADMIN_USERNAME);
+  }
+
+  for (const seed of DEFAULT_PENILAI_SEEDS) {
+    if (existingUsernames.has(seed.username)) continue;
+    const { hash, salt } = await hashPassword(DEFAULT_PENILAI_INITIAL_PASSWORD);
+    newlySeeded.push({
+      id: generateId('usr'),
+      username: seed.username,
+      fullName: seed.fullName,
+      role: seed.role,
+      passwordHash: hash,
+      passwordSalt: salt,
+      isActive: true,
+      createdAt: now,
+      updatedAt: now,
+    });
+    existingUsernames.add(seed.username);
+  }
+
+  if (newlySeeded.length === 0) {
     return { seededNow: false, users: existing };
   }
 
-  const now = new Date().toISOString();
-  const { hash, salt } = await hashPassword(DEFAULT_ADMIN_INITIAL_PASSWORD);
-  const defaultAdmin: LocalUser = {
-    id: generateId('usr'),
-    username: DEFAULT_ADMIN_USERNAME,
-    fullName: 'Administrator Penilai Utama',
-    role: 'admin',
-    passwordHash: hash,
-    passwordSalt: salt,
-    isActive: true,
-    isDefaultAdmin: true,
-    createdAt: now,
-    updatedAt: now,
-  };
-
-  saveUsers([defaultAdmin]);
-  return { seededNow: true, users: [defaultAdmin] };
+  const merged = [...existing, ...newlySeeded];
+  saveUsers(merged);
+  return { seededNow: true, users: merged };
 }
 
 export function isOnlyDefaultAdminUnchanged(): boolean {
