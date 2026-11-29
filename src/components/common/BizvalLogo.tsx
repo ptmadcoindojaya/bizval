@@ -9,9 +9,9 @@ interface BizvalLogoProps {
 }
 
 /**
- * Custom geometric valuation mark for Bizval:
- * Crisp blue-to-indigo rounded square with rising valuation bars & precision trend chevron.
- * Drawn on a clean 32x32 grid so edges remain sharp at small sizes (28px-36px).
+ * Custom geometric "441" mark for Bizval:
+ * Crisp blue-to-indigo rounded square with vector-drawn 441 numerals
+ * so edges stay razor-sharp across all browsers and small sizes (16px-36px).
  */
 export const BizvalLogo: React.FC<BizvalLogoProps> = ({
   size = 'md',
@@ -20,7 +20,6 @@ export const BizvalLogo: React.FC<BizvalLogoProps> = ({
 }) => {
   const uid = useId().replace(/:/g, '');
   const bgGradId = `bizval-bg-${uid}`;
-  const accentGradId = `bizval-accent-${uid}`;
 
   const dimensionClass = size === 'sm' ? 'w-7 h-7' : 'w-9 h-9';
   const ringClass =
@@ -45,39 +44,40 @@ export const BizvalLogo: React.FC<BizvalLogoProps> = ({
             <stop offset="52%" stopColor="#2563EB" />
             <stop offset="100%" stopColor="#4338CA" />
           </linearGradient>
-          <linearGradient id={accentGradId} x1="7" y1="23" x2="25" y2="8" gradientUnits="userSpaceOnUse">
-            <stop offset="0%" stopColor="#BAE6FD" />
-            <stop offset="100%" stopColor="#FFFFFF" />
-          </linearGradient>
         </defs>
 
         {/* Rounded square base */}
         <rect width="32" height="32" rx="7" fill={`url(#${bgGradId})`} />
 
-        {/* Subtle geometric corner sheen for depth */}
+        {/* Subtle geometric sheen for depth */}
         <path
           d="M0 7C0 3.134 3.134 0 7 0H25L0 17V7Z"
           fill="#FFFFFF"
           fillOpacity="0.09"
         />
 
-        {/* Three geometric valuation pillars */}
-        <rect x="7" y="18" width="4" height="7" rx="1.2" fill="#BFDBFE" fillOpacity="0.92" />
-        <rect x="14" y="14" width="4" height="11" rx="1.2" fill="#E0F2FE" />
-        <rect x="21" y="10" width="4" height="15" rx="1.2" fill="#FFFFFF" />
-
-        {/* Ascending valuation vector + apex mark */}
+        {/* Crisp geometric vector numerals: 4 4 1 */}
+        {/* Digit 4 (first) */}
         <path
-          d="M8.5 14.5L15.5 9.5L23.5 6.5"
-          stroke={`url(#${accentGradId})`}
+          d="M9.0 9.8L4.4 17.8H10.4M9.0 9.8V22.2"
+          stroke="#FFFFFF"
           strokeWidth="2.1"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
+        {/* Digit 4 (second) */}
         <path
-          d="M20.2 6.1L24 6.3L22.7 9.8"
+          d="M18.2 9.8L13.6 17.8H19.6M18.2 9.8V22.2"
           stroke="#FFFFFF"
-          strokeWidth="2"
+          strokeWidth="2.1"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        {/* Digit 1 */}
+        <path
+          d="M23.2 12.0L25.4 9.8V22.2M23.4 22.2H27.4"
+          stroke="#E0F2FE"
+          strokeWidth="2.1"
           strokeLinecap="round"
           strokeLinejoin="round"
         />
