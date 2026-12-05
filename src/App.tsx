@@ -58,15 +58,63 @@ import { Stage6ReportDraft } from './components/stages/Stage6ReportDraft';
 import { UserManagementView } from './components/admin/UserManagementView';
 import { ActivityLogView } from './components/admin/ActivityLogView';
 
+const WORKSPACE_THEME_STORAGE_KEY = 'bizval_workspace_theme';
+export type WorkspaceTheme = 'dark' | 'light';
+
+function readSavedWorkspaceTheme(): WorkspaceTheme {
+  if (typeof window === 'undefined') return 'dark';
+  try {
+    const saved = window.localStorage.getItem(WORKSPACE_THEME_STORAGE_KEY);
+    return saved === 'light' ? 'light' : 'dark';
+  } catch {
+    return 'dark';
+  }
+}
+
 export default function App() {
   const [booting, setBooting] = useState(true);
   const [session, setSession] = useState<SessionMetadata | null>(null);
+  const [workspaceTheme, setWorkspaceTheme] = useState<WorkspaceTheme>(() =>
+    readSavedWorkspaceTheme()
+  );
 
   const [projects, setProjects] = useState<ValuationProject[]>([]);
   const [activeProjectId, setActiveProjectId] = useState<string>('');
   const [activeSection, setActiveSection] = useState<WorkspaceSection>('identity');
   const [activeStage, setActiveStage] = useState<AgentStageId>(1);
-  const [isSidebarVisible, setIsSidebarVisible] = useState(true);
+  const [isSidebarVisible, setIsSidebarVisible] = useState(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true
+  );
+
+  // Sync html background & color-scheme so login and dark workspace never flash white
+  useEffect(() => {
+    const isDarkSurface = !session || workspaceTheme === 'dark';
+    document.documentElement.style.backgroundColor = isDarkSurface ? '#020617' : '#f8fafc';
+    document.documentElement.style.colorScheme = isDarkSurface ? 'dark' : 'light';
+  }, [session, workspaceTheme]);
+
+  const handleToggleWorkspaceTheme = () => {
+    setWorkspaceTheme((prev) => {
+      const next: WorkspaceTheme = prev === 'dark' ? 'light' : 'dark';
+      try {
+        window.localStorage.setItem(WORKSPACE_THEME_STORAGE_KEY, next);
+      } catch {
+        // Ignore storage quota / privacy errors
+      }
+      return next;
+    });
+  };
+
+  // Close mobile drawer on Escape
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && isSidebarVisible && window.innerWidth < 768) {
+        setIsSidebarVisible(false);
+      }
+    };
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isSidebarVisible]);
 
   const [stageReviews, setStageReviews] = useState<Partial<Record<AgentStageId, StageAgentReview>>>({});
   const [chatMessages, setChatMessages] = useState<AgentChatMessage[]>([]);
@@ -479,7 +527,7 @@ export default function App() {
 
   if (booting) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-600">
+      <div className="min-h-screen flex items-center justify-center bg-slate-950 text-sm text-slate-300">
         Memuat ruang kerja lokal Bizval...
       </div>
     );
@@ -490,11 +538,26 @@ export default function App() {
   }
 
   return (
-    <div className="min-h-screen flex bg-slate-50 text-slate-900 print-shell">
+    <div
+      data-workspace-theme={workspaceTheme}
+      className="min-h-screen flex bg-slate-50 text-slate-900 print-shell relative"
+    >
+      {/* Mobile drawer backdrop */}
+      {isSidebarVisible && (
+        <button
+          type="button"
+          aria-label="Tutup navigasi"
+          onClick={() => setIsSidebarVisible(false)}
+          className="no-print fixed inset-0 z-30 bg-slate-900/40 md:hidden"
+        />
+      )}
+
       <div
         aria-hidden={!isSidebarVisible}
-        className={`no-print flex shrink-0 overflow-hidden transition-[width,opacity] duration-200 ease-in-out ${
-          isSidebarVisible ? 'w-64 opacity-100' : 'w-0 opacity-0 pointer-events-none'
+        className={`no-print flex shrink-0 overflow-hidden transition-[width,opacity,transform] duration-200 ease-in-out fixed inset-y-0 left-0 z-40 md:static md:z-auto ${
+          isSidebarVisible
+            ? 'w-64 opacity-100 translate-x-0'
+            : 'w-0 opacity-0 -translate-x-full md:translate-x-0 pointer-events-none'
         }`}
       >
         <Sidebar
@@ -503,18 +566,22 @@ export default function App() {
           activeProject={activeProject}
           activeSection={activeSection}
           activeStage={activeStage}
+          workspaceTheme={workspaceTheme}
           onSelectStage={(stage) => {
             if (!activeProject) return;
             setActiveStage(stage);
             setActiveSection('stage');
+            if (window.innerWidth < 768) setIsSidebarVisible(false);
           }}
           onSelectSection={(sec) => {
             setActiveSection(sec);
+            if (window.innerWidth < 768) setIsSidebarVisible(false);
           }}
           onSelectProject={handleSelectProject}
           onCreateProject={handleCreateProject}
           onDeleteProject={handleDeleteProject}
           onLogout={handleLogout}
+          onCloseMobile={() => setIsSidebarVisible(false)}
         />
       </div>
 
@@ -527,7 +594,9 @@ export default function App() {
             activeStage={activeStage}
             savedJustNow={savedJustNow}
             isSidebarVisible={isSidebarVisible}
+            workspaceTheme={workspaceTheme}
             onToggleSidebar={() => setIsSidebarVisible((prev) => !prev)}
+            onToggleTheme={handleToggleWorkspaceTheme}
             onSaveNow={handleSaveExplicit}
             onExportJson={handleExportProjectJson}
             onImportJsonFile={handleImportProjectJsonFile}

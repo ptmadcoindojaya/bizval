@@ -99,7 +99,7 @@ const SyncedSliderControl: React.FC<SyncedSliderControlProps> = ({
             }}
             className="w-20 h-7 px-2 text-xs num font-semibold text-right border border-slate-300 rounded bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100"
           />
-          {unit && <span className="text-[11px] text-slate-500 min-w-[20px]">{unit}</span>}
+          {unit && <span className="text-xs text-slate-500 min-w-[20px]">{unit}</span>}
         </div>
       </div>
 
@@ -118,12 +118,12 @@ const SyncedSliderControl: React.FC<SyncedSliderControlProps> = ({
       />
 
       {(helperLeft || helperRight) && (
-        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
+        <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
           <span className="truncate">{helperLeft}</span>
           <span className="shrink-0 num">{helperRight}</span>
         </div>
       )}
-      {note && <p className="text-[10px] text-slate-500 leading-snug">{note}</p>}
+      {note && <p className="text-xs text-slate-500 leading-snug">{note}</p>}
     </div>
   );
 };
@@ -268,21 +268,18 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
 
   return (
     <div className="space-y-5">
-      {/* Header & Copy Actions + 4 KPI Cards */}
       <div className="bg-white border border-slate-200 rounded-lg p-5">
         <div className="flex flex-wrap items-start justify-between gap-4 pb-4 border-b border-slate-200">
           <div>
-            <div className="text-xs font-medium text-blue-700 uppercase tracking-wide">
-              Modul Proyeksi Laba Rugi (Pro-Forma Income Statement) &middot; SPI 330 &amp; UU HPP
-            </div>
-            <h2 className="text-base font-semibold text-slate-900 mt-0.5">
+            <h2 className="text-base font-semibold text-slate-900">
               Laporan Laba Rugi Pro-Forma 5 Tahun (Basis T-1: <span className="num">{proFormaIncome.baseYear}</span>{' '}
               &rarr; <span className="num">{firstYear?.yearNumber}</span> s.d.{' '}
               <span className="num">{lastYear?.yearNumber}</span>)
             </h2>
             <p className="text-xs text-slate-600 mt-1 max-w-2xl">
-              Pendapatan terhubung langsung dari modul Proyeksi Pendapatan. Alur perhitungan:
-              Penjualan Bersih &rarr; Laba Kotor &rarr; (&minus;) OPEX &rarr; EBIT/EBITDA &rarr; (+/&minus;) Pendapatan/(Beban) Lain-lain Neto (Pos 10 SPT 8A) &minus; Beban Bunga &rarr; EBT &rarr; Koreksi Fiskal &amp; (&minus;) PPh Badan (<span className="num">{drivers.corporateTaxRate}%</span>) &rarr; Laba Bersih (EAT).
+              Terhubung dari Proyeksi Pendapatan hingga Laba Bersih (EAT) dengan PPh Badan{' '}
+              <span className="num font-medium text-slate-800">{drivers.corporateTaxRate}%</span>{' '}
+              dan rekonsiliasi fiskal UU HPP.
             </p>
           </div>
 
@@ -326,19 +323,18 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
           </div>
         </div>
 
-        {/* 4 KPI Summary Cards — responsive grid & non-wrapping tabular figures */}
         <div className="grid grid-cols-1 sm:grid-cols-2 2xl:grid-cols-4 gap-3 pt-4">
           <div className="border border-slate-200 rounded-md p-3.5 bg-slate-50/50 min-w-0 flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
               <span className="truncate">Laba Usaha / EBIT ({firstYear?.label})</span>
-              <span className="text-[11px] font-medium text-blue-700 whitespace-nowrap shrink-0">
+              <span className="text-xs font-medium text-blue-700 whitespace-nowrap shrink-0">
                 {activeScenario}
               </span>
             </div>
             <div className="text-[15px] leading-snug font-bold text-slate-900 num tracking-tight whitespace-nowrap">
               {fmtSigned(firstYear?.operatingIncomeEBIT ?? 0)}
             </div>
-            <div className="text-[11px] text-slate-500 flex items-baseline justify-between gap-2 pt-1 border-t border-slate-200/70">
+            <div className="text-xs text-slate-500 flex items-baseline justify-between gap-2 pt-1 border-t border-slate-200/70">
               <span className="whitespace-nowrap">Avg EBIT Margin</span>
               <span className="num font-semibold text-slate-800 whitespace-nowrap">
                 {formatPct(currentScenarioData.avgEbitMargin)}
@@ -349,14 +345,14 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
           <div className="border border-slate-200 rounded-md p-3.5 bg-slate-50/50 min-w-0 flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
               <span className="truncate">EBITDA ({firstYear?.label})</span>
-              <span className="text-[11px] font-medium text-slate-600 num whitespace-nowrap shrink-0">
+              <span className="text-xs font-medium text-slate-600 num whitespace-nowrap shrink-0">
                 GPM {currentScenarioData.avgGrossMargin.toFixed(1)}%
               </span>
             </div>
             <div className="text-[15px] leading-snug font-bold text-blue-800 num tracking-tight whitespace-nowrap">
               {fmtSigned(firstYear?.ebitda ?? 0)}
             </div>
-            <div className="text-[11px] text-slate-500 flex items-baseline justify-between gap-2 pt-1 border-t border-slate-200/70">
+            <div className="text-xs text-slate-500 flex items-baseline justify-between gap-2 pt-1 border-t border-slate-200/70">
               <span className="whitespace-nowrap">Avg EBITDA Margin</span>
               <span className="num font-semibold text-blue-800 whitespace-nowrap">
                 {formatPct(currentScenarioData.avgEbitdaMargin)}
@@ -367,16 +363,16 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
           <div className="border border-slate-200 rounded-md p-3.5 bg-slate-50/50 min-w-0 flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
               <span className="truncate">Beban PPh Badan ({firstYear?.label})</span>
-              <span className="text-[11px] font-medium text-rose-700 num whitespace-nowrap shrink-0">
+              <span className="text-xs font-medium text-red-700 num whitespace-nowrap shrink-0">
                 {drivers.corporateTaxRate}%{drivers.usePasal31E ? ' · 31E' : ''}
               </span>
             </div>
-            <div className="text-[15px] leading-snug font-bold text-rose-700 num tracking-tight whitespace-nowrap">
+            <div className="text-[15px] leading-snug font-bold text-red-700 num tracking-tight whitespace-nowrap">
               {fmtExpense(firstYear?.corporateTaxExpense ?? 0)}
             </div>
-            <div className="text-[11px] text-slate-500 flex items-baseline justify-between gap-2 pt-1 border-t border-slate-200/70">
+            <div className="text-xs text-slate-500 flex items-baseline justify-between gap-2 pt-1 border-t border-slate-200/70">
               <span className="whitespace-nowrap">Total 5-Thn</span>
-              <span className="num font-semibold text-rose-800 whitespace-nowrap">
+              <span className="num font-semibold text-red-800 whitespace-nowrap">
                 {fmtExpense(currentScenarioData.total5YearTax)}
               </span>
             </div>
@@ -385,14 +381,14 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
           <div className="border border-slate-200 rounded-md p-3.5 bg-emerald-50/60 min-w-0 flex flex-col justify-between gap-2">
             <div className="flex items-center justify-between gap-2 text-xs text-emerald-800">
               <span className="truncate">Laba Bersih / EAT ({firstYear?.label})</span>
-              <span className="text-[11px] font-semibold num whitespace-nowrap shrink-0">
+              <span className="text-xs font-semibold num whitespace-nowrap shrink-0">
                 Avg {currentScenarioData.avgNetMargin.toFixed(1)}%
               </span>
             </div>
             <div className="text-[15px] leading-snug font-bold text-emerald-900 num tracking-tight whitespace-nowrap">
               {fmtSigned(firstYear?.netIncome ?? 0)}
             </div>
-            <div className="text-[11px] text-emerald-800 flex items-baseline justify-between gap-2 pt-1 border-t border-emerald-200/80">
+            <div className="text-xs text-emerald-800 flex items-baseline justify-between gap-2 pt-1 border-t border-emerald-200/80">
               <span className="whitespace-nowrap">Total 5-Thn</span>
               <span className="num font-semibold whitespace-nowrap">
                 {fmtSigned(currentScenarioData.total5YearNetIncome)}
@@ -402,7 +398,6 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
         </div>
       </div>
 
-      {/* Sync Pos 10 SPT Form 8A (Pendapatan / Beban Lain-lain & Non-Operasional) */}
       <div className="bg-slate-50 border border-slate-200 rounded-lg p-4 space-y-3.5">
         <div className="flex flex-wrap items-start justify-between gap-2">
           <div className="flex items-start gap-2.5">
@@ -410,10 +405,10 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
             <div className="text-xs space-y-1">
               <div className="font-semibold text-slate-900 flex flex-wrap items-center gap-2">
                 <span>
-                  Sinkronisasi Pos 10 SPT Form 8A &mdash; (+/&minus;) Pendapatan / (Beban) Lain-lain Neto &amp; Beban Tetap
+                  Sinkronisasi Pos 10 SPT Form 8A: (+/&minus;) Pendapatan / (Beban) Lain-lain Neto &amp; Beban Tetap
                 </span>
                 {isPassiveEntity && (
-                  <span className="text-[11px] font-semibold text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded">
+                  <span className="text-xs font-semibold text-amber-800 bg-amber-100 border border-amber-300 px-2 py-0.5 rounded">
                     Entitas Holding / Pasif (Penjualan = Rp&nbsp;0)
                   </span>
                 )}
@@ -423,7 +418,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                 <span
                   className={`num font-semibold whitespace-nowrap ${
                     histPos10Nominal < 0
-                      ? 'text-rose-700'
+                      ? 'text-red-700'
                       : histPos10Nominal > 0
                         ? 'text-emerald-800'
                         : 'text-slate-900'
@@ -431,7 +426,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                 >
                   {fmtSigned(histPos10Nominal)}
                 </span>{' '}
-                <span className="text-[11px] text-slate-500">
+                <span className="text-xs text-slate-500">
                   (
                   {histPos10Nominal < 0
                     ? 'Beban Lain-lain Neto · mengurangi EBT'
@@ -442,13 +437,12 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                 </span>
                 .
               </p>
-              <p className="text-[11px] text-slate-600 leading-relaxed">
+              <p className="text-xs text-slate-600 leading-relaxed">
                 Rumus:{' '}
                 <span className="font-mono text-slate-800">
                   EBT = EBIT + Pos&nbsp;10 Lain-lain Neto &minus; Beban Bunga
                 </span>
-                . Konvensi tanda: angka <strong>positif (+)</strong> = Pendapatan Lain-lain (menambah EBT); angka{' '}
-                <strong>negatif (&minus;)</strong> ditampilkan dalam kurung <span className="num font-medium text-rose-700">(Rp&nbsp;…)</span> = Beban Lain-lain (mengurangi EBT).
+                . Positif (+) menambah EBT; negatif (&minus;) dalam kurung <span className="num font-medium text-red-700">(Rp&nbsp;…)</span> mengurangi EBT.
               </p>
             </div>
           </div>
@@ -457,13 +451,13 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
         <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-4 gap-3 pt-2 border-t border-slate-200">
           <div className="bg-white border border-slate-200 rounded-md p-3 space-y-1.5">
             <div className="flex items-center justify-between gap-1">
-              <label className="block text-[11px] font-medium text-slate-700">
+              <label className="block text-xs font-medium text-slate-700">
                 Basis Pos 10 Lain-lain Neto (Rp)
               </label>
               <span
                 className={`text-[10px] font-semibold px-1.5 py-0.5 rounded whitespace-nowrap ${
                   currentPos10Basis < 0
-                    ? 'bg-rose-50 text-rose-700 border border-rose-200'
+                    ? 'bg-red-50 text-red-700 border border-red-200'
                     : currentPos10Basis > 0
                       ? 'bg-emerald-50 text-emerald-800 border border-emerald-200'
                       : 'bg-slate-100 text-slate-600 border border-slate-200'
@@ -482,15 +476,15 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
               onChange={(val) => commitDrivers({ passiveFinancialIncomeNominal: val })}
               className="w-full h-8 px-2.5 text-xs font-semibold text-right"
             />
-            <div className="text-[10px] text-slate-500 space-y-0.5">
+            <div className="text-xs text-slate-500 space-y-0.5">
               <div className="num">
                 Tampil di tabel:{' '}
-                <strong className={currentPos10Basis < 0 ? 'text-rose-700' : 'text-slate-800'}>
+                <strong className={currentPos10Basis < 0 ? 'text-red-700' : 'text-slate-800'}>
                   {fmtSigned(currentPos10Basis)}
                 </strong>
               </div>
-              <div className="num text-slate-400">
-                SPT 8A T-1: {fmtSigned(defaultDrivers.passiveFinancialIncomeNominal ?? 0)} (gunakan tanda &minus; untuk beban)
+              <div className="num text-slate-500">
+                SPT 8A T-1: {fmtSigned(defaultDrivers.passiveFinancialIncomeNominal ?? 0)}
               </div>
             </div>
           </div>
@@ -515,10 +509,10 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
 
           <div className="bg-white border border-slate-200 rounded-md p-3 space-y-1.5">
             <div className="flex items-center justify-between gap-1">
-              <label className="block text-[11px] font-medium text-slate-700">
+              <label className="block text-xs font-medium text-slate-700">
                 Beban Bunga Pinjaman / Thn (Rp)
               </label>
-              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-rose-50 text-rose-700 border border-rose-200 whitespace-nowrap">
+              <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-red-50 text-red-700 border border-red-200 whitespace-nowrap">
                 Pengurang (&minus;)
               </span>
             </div>
@@ -530,18 +524,18 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
               }
               className="w-full h-8 px-2.5 text-xs font-semibold text-right"
             />
-            <div className="text-[10px] text-slate-500 space-y-0.5">
+            <div className="text-xs text-slate-500 space-y-0.5">
               <div className="num">
                 Tampil di tabel: <strong className="text-slate-800">{fmtExpense(drivers.annualInterestExpenseNominal ?? 0)}</strong>
               </div>
-              <div className="text-slate-400">
+              <div className="text-slate-500">
                 Kd Tahap 2: <span className="num">{costOfCapital.costOfDebtPreTaxPct.toFixed(2)}%</span>
               </div>
             </div>
           </div>
 
           <div className="bg-white border border-slate-200 rounded-md p-3 space-y-1.5">
-            <label className="block text-[11px] font-medium text-slate-700">
+            <label className="block text-xs font-medium text-slate-700">
               Basis G&amp;A Tetap Tahunan (Rp)
             </label>
             <FormattedNumberInput
@@ -550,11 +544,11 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
               onChange={(val) => commitDrivers({ fixedAdminBaseNominal: Math.max(0, val) })}
               className="w-full h-8 px-2.5 text-xs font-semibold text-right"
             />
-            <div className="text-[10px] text-slate-500 space-y-0.5">
+            <div className="text-xs text-slate-500 space-y-0.5">
               <div className="num">
                 Nominal: <strong className="text-slate-800">{formatIdrNbsp(drivers.fixedAdminBaseNominal)}</strong>
               </div>
-              <div className="num text-slate-400">
+              <div className="num text-slate-500">
                 SPT 8A: {formatIdrNbsp(defaultDrivers.fixedAdminBaseNominal)}
               </div>
             </div>
@@ -891,7 +885,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                       ? 'bg-blue-700 text-white'
                       : sc === 'Optimistis'
                         ? 'bg-emerald-700 text-white'
-                        : 'bg-rose-700 text-white'
+                        : 'bg-red-700 text-white'
                     : 'text-slate-600 hover:text-slate-900'
                 }`}
               >
@@ -953,7 +947,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
               </tr>
               <tr className="text-slate-500">
                 <td className="py-1.5 px-4 pl-7 text-[11px]">Pertumbuhan Penjualan YoY (%)</td>
-                <td className="py-1.5 px-3 text-right num bg-slate-50/60">&mdash;</td>
+                <td className="py-1.5 px-3 text-right num bg-slate-50/60">-</td>
                 {currentScenarioData.years.map((y) => (
                   <td key={y.yearNumber} className="py-1.5 px-3 text-right num whitespace-nowrap text-emerald-700 font-medium">
                     {y.revenueGrowthPct >= 0 ? '+' : ''}
@@ -967,7 +961,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
               <tr className="hover:bg-slate-50/70 text-slate-700">
                 <td className="py-2 px-4 pl-7">(&minus;) Harga Pokok Penjualan (HPP / COGS)</td>
                 <td className="py-2 px-3 text-right num whitespace-nowrap bg-slate-50/60">
-                  {baseActual ? fmtExpense(baseActual.cogs) : '—'}
+                  {baseActual ? fmtExpense(baseActual.cogs) : '-'}
                 </td>
                 {currentScenarioData.years.map((y) => (
                   <td key={y.yearNumber} className="py-2 px-3 text-right num whitespace-nowrap">
@@ -979,11 +973,10 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                 </td>
               </tr>
 
-              {/* 2. Laba Kotor */}
               <tr className="bg-slate-50 font-semibold text-slate-900">
                 <td className="py-2.5 px-4">2. Laba Kotor (Gross Profit)</td>
                 <td className="py-2.5 px-3 text-right num whitespace-nowrap bg-slate-100/60">
-                  <div>{baseActual ? fmtSigned(baseActual.grossProfit) : '—'}</div>
+                  <div>{baseActual ? fmtSigned(baseActual.grossProfit) : '-'}</div>
                   {baseActual && (
                     <div className="text-[10px] font-normal text-slate-500">
                       {baseActual.grossMarginPct.toFixed(2)}%
@@ -1006,25 +999,24 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                 </td>
               </tr>
 
-              {/* 3. Beban Operasional */}
-              <tr className="bg-rose-50/30 font-semibold text-slate-900">
+              <tr className="bg-red-50/30 font-semibold text-slate-900">
                 <td className="py-2 px-4">3. (&minus;) Beban Operasional (OPEX)</td>
-                <td className="py-2 px-3 text-right num whitespace-nowrap text-rose-800 bg-slate-50/60">
-                  {baseActual ? fmtExpense(baseActual.totalOpex) : '—'}
+                <td className="py-2 px-3 text-right num whitespace-nowrap text-red-800 bg-slate-50/60">
+                  {baseActual ? fmtExpense(baseActual.totalOpex) : '-'}
                 </td>
                 {currentScenarioData.years.map((y) => (
-                  <td key={y.yearNumber} className="py-2 px-3 text-right num whitespace-nowrap text-rose-800">
+                  <td key={y.yearNumber} className="py-2 px-3 text-right num whitespace-nowrap text-red-800">
                     {fmtExpense(y.totalOpex)}
                   </td>
                 ))}
-                <td className="py-2 px-4 text-right num whitespace-nowrap text-rose-900 bg-blue-50/40 font-bold">
+                <td className="py-2 px-4 text-right num whitespace-nowrap text-red-900 bg-blue-50/40 font-bold">
                   {fmtExpense(currentScenarioData.total5YearOpex)}
                 </td>
               </tr>
               <tr className="hover:bg-slate-50/70 text-slate-600">
                 <td className="py-1.5 px-4 pl-7">a. Beban Penjualan &amp; Pemasaran</td>
                 <td className="py-1.5 px-3 text-right num whitespace-nowrap bg-slate-50/60">
-                  {baseActual ? fmtExpense(baseActual.sellingExpense) : '—'}
+                  {baseActual ? fmtExpense(baseActual.sellingExpense) : '-'}
                 </td>
                 {currentScenarioData.years.map((y) => (
                   <td key={y.yearNumber} className="py-1.5 px-3 text-right num whitespace-nowrap">
@@ -1038,7 +1030,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
               <tr className="hover:bg-slate-50/70 text-slate-600">
                 <td className="py-1.5 px-4 pl-7">b. Beban Umum &amp; Administrasi (Tetap + Var.)</td>
                 <td className="py-1.5 px-3 text-right num whitespace-nowrap bg-slate-50/60">
-                  {baseActual ? fmtExpense(baseActual.adminExpense) : '—'}
+                  {baseActual ? fmtExpense(baseActual.adminExpense) : '-'}
                 </td>
                 {currentScenarioData.years.map((y) => (
                   <td key={y.yearNumber} className="py-1.5 px-3 text-right num whitespace-nowrap">
@@ -1052,7 +1044,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
               <tr className="hover:bg-slate-50/70 text-slate-600">
                 <td className="py-1.5 px-4 pl-7">c. Beban Penyusutan &amp; Amortisasi</td>
                 <td className="py-1.5 px-3 text-right num whitespace-nowrap bg-slate-50/60">
-                  {baseActual ? fmtExpense(baseActual.depreciationExpense) : '—'}
+                  {baseActual ? fmtExpense(baseActual.depreciationExpense) : '-'}
                 </td>
                 {currentScenarioData.years.map((y) => (
                   <td key={y.yearNumber} className="py-1.5 px-3 text-right num whitespace-nowrap">
@@ -1064,11 +1056,10 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                 </td>
               </tr>
 
-              {/* 4. EBIT & Memo EBITDA */}
               <tr className="bg-slate-50 font-semibold text-slate-900">
                 <td className="py-2.5 px-4">4. Laba Usaha / Operasional (EBIT)</td>
                 <td className="py-2.5 px-3 text-right num whitespace-nowrap bg-slate-100/60">
-                  <div>{baseActual ? fmtSigned(baseActual.operatingIncomeEBIT) : '—'}</div>
+                  <div>{baseActual ? fmtSigned(baseActual.operatingIncomeEBIT) : '-'}</div>
                   {baseActual && (
                     <div className="text-[10px] font-normal text-slate-500">
                       {baseActual.ebitMarginPct.toFixed(2)}%
@@ -1079,7 +1070,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                   <td
                     key={y.yearNumber}
                     className={`py-2.5 px-3 text-right num whitespace-nowrap ${
-                      y.operatingIncomeEBIT < 0 ? 'text-rose-700' : 'text-slate-900'
+                      y.operatingIncomeEBIT < 0 ? 'text-red-700' : 'text-slate-900'
                     }`}
                   >
                     <div>{fmtSigned(y.operatingIncomeEBIT)}</div>
@@ -1100,7 +1091,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                   Memo: EBITDA (EBIT + Penyusutan)
                 </td>
                 <td className="py-1.5 px-3 text-right num whitespace-nowrap bg-slate-50/60">
-                  {baseActual ? fmtSigned(baseActual.ebitda) : '—'}
+                  {baseActual ? fmtSigned(baseActual.ebitda) : '-'}
                 </td>
                 {currentScenarioData.years.map((y) => (
                   <td key={y.yearNumber} className="py-1.5 px-3 text-right num whitespace-nowrap">
@@ -1116,7 +1107,6 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                 </td>
               </tr>
 
-              {/* 5. (+/−) Pendapatan / (Beban) Lain-lain & Bunga */}
               <tr className="hover:bg-slate-50/70 font-medium text-slate-900">
                 <td className="py-2 px-4">
                   <div>5. (+/&minus;) Pendapatan / (Beban) Lain-lain Neto (Pos 10 SPT 8A)</div>
@@ -1127,7 +1117,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                 <td
                   className={`py-2 px-3 text-right num whitespace-nowrap bg-slate-50/60 ${
                     (baseActual ? baseActual.otherIncome : currentPos10Basis) < 0
-                      ? 'text-rose-700'
+                      ? 'text-red-700'
                       : (baseActual ? baseActual.otherIncome : currentPos10Basis) > 0
                         ? 'text-emerald-800'
                         : 'text-slate-700'
@@ -1140,7 +1130,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                     key={y.yearNumber}
                     className={`py-2 px-3 text-right num whitespace-nowrap ${
                       y.otherIncome < 0
-                        ? 'text-rose-700'
+                        ? 'text-red-700'
                         : y.otherIncome > 0
                           ? 'text-emerald-800'
                           : 'text-slate-700'
@@ -1152,7 +1142,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                 <td
                   className={`py-2 px-4 text-right num whitespace-nowrap bg-blue-50/40 font-semibold ${
                     currentScenarioData.total5YearOtherIncome < 0
-                      ? 'text-rose-700'
+                      ? 'text-red-700'
                       : currentScenarioData.total5YearOtherIncome > 0
                         ? 'text-emerald-800'
                         : 'text-slate-700'
@@ -1176,17 +1166,16 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                 </td>
               </tr>
 
-              {/* 6. EBT & Rekonsiliasi Fiskal */}
               <tr className="bg-slate-100/80 font-semibold text-slate-900">
                 <td className="py-2.5 px-4">6. Laba Sebelum Pajak (EBT)</td>
                 <td className="py-2.5 px-3 text-right num whitespace-nowrap bg-slate-100">
-                  {baseActual ? fmtSigned(baseActual.earningsBeforeTaxEBT) : '—'}
+                  {baseActual ? fmtSigned(baseActual.earningsBeforeTaxEBT) : '-'}
                 </td>
                 {currentScenarioData.years.map((y) => (
                   <td
                     key={y.yearNumber}
                     className={`py-2.5 px-3 text-right num whitespace-nowrap ${
-                      y.earningsBeforeTaxEBT < 0 ? 'text-rose-700' : 'text-slate-900'
+                      y.earningsBeforeTaxEBT < 0 ? 'text-red-700' : 'text-slate-900'
                     }`}
                   >
                     <div>{fmtSigned(y.earningsBeforeTaxEBT)}</div>
@@ -1204,7 +1193,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                   (+) Koreksi Fiskal Positif ({drivers.fiscalCorrectionPercentOfOpex}% OPEX)
                 </td>
                 <td className="py-1.5 px-3 text-right num whitespace-nowrap bg-slate-50/60">
-                  {baseActual ? `+${fmtSigned(baseActual.fiscalCorrection)}` : '—'}
+                  {baseActual ? `+${fmtSigned(baseActual.fiscalCorrection)}` : '-'}
                 </td>
                 {currentScenarioData.years.map((y) => (
                   <td key={y.yearNumber} className="py-1.5 px-3 text-right num whitespace-nowrap">
@@ -1220,7 +1209,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                   (=) Penghasilan Kena Pajak (PhKP)
                 </td>
                 <td className="py-1.5 px-3 text-right num whitespace-nowrap bg-slate-50/60">
-                  {baseActual ? fmtSigned(baseActual.taxableIncomePhKP) : '—'}
+                  {baseActual ? fmtSigned(baseActual.taxableIncomePhKP) : '-'}
                 </td>
                 {currentScenarioData.years.map((y) => (
                   <td key={y.yearNumber} className="py-1.5 px-3 text-right num whitespace-nowrap">
@@ -1232,18 +1221,17 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                 </td>
               </tr>
 
-              {/* 7. Beban PPh Badan */}
-              <tr className="bg-rose-50/30 font-semibold text-rose-800">
+              <tr className="bg-red-50/30 font-semibold text-red-800">
                 <td className="py-2 px-4">
                   7. (&minus;) Beban Pajak Penghasilan (PPh Badan {drivers.corporateTaxRate}%)
                 </td>
                 <td className="py-2 px-3 text-right num whitespace-nowrap bg-slate-50/60">
-                  {baseActual ? fmtExpense(baseActual.corporateTaxExpense) : '—'}
+                  {baseActual ? fmtExpense(baseActual.corporateTaxExpense) : '-'}
                 </td>
                 {currentScenarioData.years.map((y) => (
                   <td key={y.yearNumber} className="py-2 px-3 text-right num whitespace-nowrap">
                     <div>{fmtExpense(y.corporateTaxExpense)}</div>
-                    <div className="text-[10px] font-normal text-rose-600">
+                    <div className="text-[10px] font-normal text-red-700">
                       ETR {y.effectiveTaxRate.toFixed(1)}%
                     </div>
                   </td>
@@ -1253,15 +1241,14 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                 </td>
               </tr>
 
-              {/* 8. Laba Bersih / EAT */}
               <tr className="bg-emerald-50 font-bold text-emerald-950 border-t-2 border-emerald-500">
                 <td className="py-3 px-4">8. Laba Bersih (Net Income / EAT)</td>
                 <td
                   className={`py-3 px-3 text-right num whitespace-nowrap bg-emerald-100/50 ${
-                    baseActual && baseActual.netIncome < 0 ? 'text-rose-700' : ''
+                    baseActual && baseActual.netIncome < 0 ? 'text-red-700' : ''
                   }`}
                 >
-                  <div>{baseActual ? fmtSigned(baseActual.netIncome) : '—'}</div>
+                  <div>{baseActual ? fmtSigned(baseActual.netIncome) : '-'}</div>
                   {baseActual && (
                     <div className="text-[10px] font-medium text-emerald-800">
                       {baseActual.netMarginPct.toFixed(2)}%
@@ -1272,7 +1259,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                   <td
                     key={y.yearNumber}
                     className={`py-3 px-3 text-right num whitespace-nowrap ${
-                      y.netIncome < 0 ? 'text-rose-700' : ''
+                      y.netIncome < 0 ? 'text-red-700' : ''
                     }`}
                   >
                     <div>{fmtSigned(y.netIncome)}</div>
@@ -1283,7 +1270,7 @@ export const ProFormaIncomeSection: React.FC<ProFormaIncomeSectionProps> = ({
                 ))}
                 <td
                   className={`py-3 px-4 text-right num whitespace-nowrap bg-emerald-100/70 ${
-                    currentScenarioData.total5YearNetIncome < 0 ? 'text-rose-700' : ''
+                    currentScenarioData.total5YearNetIncome < 0 ? 'text-red-700' : ''
                   }`}
                 >
                   <div>{fmtSigned(currentScenarioData.total5YearNetIncome)}</div>

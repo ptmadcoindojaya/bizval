@@ -192,7 +192,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
         <div>
           <h1 className="text-xl font-semibold text-slate-900">Manajemen User Lokal</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Kelola akun penilai yang tersimpan di localStorage browser dengan enkripsi hash SHA-256.
+            Kelola akun penilai lokal (localStorage) dengan hash SHA-256.
           </p>
         </div>
 
@@ -327,7 +327,7 @@ export const UserManagementView: React.FC<UserManagementViewProps> = ({
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}

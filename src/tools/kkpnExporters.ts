@@ -15,7 +15,13 @@ import {
   VerticalAlign,
   WidthType,
 } from 'docx';
-import * as XLSX from 'xlsx';
+import {
+  buildStyledXlsxBlob,
+  XlsxCellSpec,
+  XlsxCellStyle,
+  XlsxMergeSpec,
+  XlsxSheetSpec,
+} from './styledXlsxWriter';
 import {
   formatIdDecimal,
   formatIdInt,
@@ -1662,291 +1668,710 @@ export async function exportKkpnToDocx(
   return Packer.toBlob(doc);
 }
 
-// ============================================================================
-// 2. EXCEL (.xlsx) EXPORTER — MULTI-SHEET WORKBOOK SE-2/PJ/2026
-// ============================================================================
+// 2. EXCEL (.xlsx) EXPORTER - MULTI-SHEET WORKBOOK SE-2/PJ/2026
 
-function appendSignatureRowsXlsx(
-  rows: Array<Array<string | number>>,
-  model: KkpnDocumentModel
-): number {
+const XLSX_TITLE_STYLE: XlsxCellStyle = {
+  fontName: FONT_NAME,
+  fontSize: 12,
+  bold: true,
+  horizontal: 'left',
+  vertical: 'center',
+  border: 'none',
+};
+
+const XLSX_SUBTITLE_STYLE: XlsxCellStyle = {
+  fontName: FONT_NAME,
+  fontSize: 10,
+  bold: true,
+  horizontal: 'left',
+  vertical: 'center',
+  border: 'none',
+};
+
+const XLSX_PLAIN_STYLE: XlsxCellStyle = {
+  fontName: FONT_NAME,
+  fontSize: 10,
+  horizontal: 'left',
+  vertical: 'center',
+  border: 'none',
+};
+
+const XLSX_TH_STYLE: XlsxCellStyle = {
+  fontName: FONT_NAME,
+  fontSize: 10,
+  bold: true,
+  fillColor: GRAY_FILL,
+  border: 'all',
+  horizontal: 'center',
+  vertical: 'center',
+  wrapText: true,
+};
+
+const XLSX_TD_BASE: XlsxCellStyle = {
+  fontName: FONT_NAME,
+  fontSize: 10,
+  border: 'all',
+  horizontal: 'left',
+  vertical: 'center',
+  wrapText: true,
+};
+
+const XLSX_GROUP_STYLE: XlsxCellStyle = {
+  fontName: FONT_NAME,
+  fontSize: 10,
+  bold: true,
+  fillColor: SOFT_FILL,
+  border: 'all',
+  horizontal: 'left',
+  vertical: 'center',
+  wrapText: true,
+};
+
+const XLSX_TOTAL_STYLE: XlsxCellStyle = {
+  fontName: FONT_NAME,
+  fontSize: 10,
+  bold: true,
+  fillColor: GRAY_FILL,
+  border: 'all',
+  horizontal: 'left',
+  vertical: 'center',
+  wrapText: true,
+};
+
+const XLSX_AMBER_STYLE: XlsxCellStyle = {
+  fontName: FONT_NAME,
+  fontSize: 10,
+  bold: true,
+  fillColor: AMBER_FILL,
+  border: 'all',
+  horizontal: 'left',
+  vertical: 'center',
+  wrapText: true,
+};
+
+function appendStyledSignatureBlockXlsx(
+  rows: Array<Array<XlsxCellSpec | null>>,
+  merges: XlsxMergeSpec[],
+  model: KkpnDocumentModel,
+  colCount: number
+) {
   const { admin } = model;
+  const lastCol = colCount - 1;
   rows.push([]);
-  const bannerRowIndex = rows.length;
-  rows.push(['Dibuat oleh Tim Penilai']);
-  rows.push(['', '', '', `${admin.kotaKkpn || 'Jakarta'}, ${admin.tanggalKkpn || '-'}`]);
-  rows.push(['Anggota Tim', '', 'Ketua Tim', 'Supervisor']);
-  rows.push([]);
-  rows.push([]);
-  rows.push([]);
-  rows.push([]);
-  rows.push([]);
+  const bannerRow = rows.length;
   rows.push([
-    TTE_LABEL_TEXT,
-    '',
-    TTE_LABEL_TEXT,
-    TTE_LABEL_TEXT,
+    {
+      value: 'Dibuat oleh Tim Penilai',
+      style: {
+        fontName: FONT_NAME,
+        fontSize: 10,
+        bold: true,
+        fillColor: GRAY_FILL,
+        border: 'all',
+        horizontal: 'center',
+        vertical: 'center',
+      },
+    },
   ]);
-  rows.push([
-    admin.anggotaTimName || '-',
-    '',
-    admin.ketuaTimName || '-',
-    admin.supervisorName || '-',
-  ]);
-  // KKPn strictly displays Tim Penilai only (no Pejabat Mengetahui block)
-  return bannerRowIndex;
-}
+  merges.push({ s: { r: bannerRow, c: 0 }, e: { r: bannerRow, c: lastCol } });
 
-function applyBannerMergeXlsx(ws: XLSX.WorkSheet, bannerRowIndex: number, lastColIndex: number) {
-  ws['!merges'] = ws['!merges'] || [];
-  ws['!merges'].push({
-    s: { r: bannerRowIndex, c: 0 },
-    e: { r: bannerRowIndex, c: lastColIndex },
-  });
+  const dateRow: Array<XlsxCellSpec | null> = Array.from({ length: colCount }, () => null);
+  dateRow[lastCol] = {
+    value: `${admin.kotaKkpn || 'Jakarta'}, ${admin.tanggalKkpn || '-'}`,
+    style: { ...XLSX_PLAIN_STYLE, horizontal: 'right' },
+  };
+  rows.push(dateRow);
+
+  const midCol = Math.max(1, Math.floor(lastCol / 2));
+  const roleRow: Array<XlsxCellSpec | null> = Array.from({ length: colCount }, () => null);
+  roleRow[0] = { value: 'Anggota Tim', style: { ...XLSX_PLAIN_STYLE, horizontal: 'center', bold: true } };
+  roleRow[midCol] = { value: 'Ketua Tim', style: { ...XLSX_PLAIN_STYLE, horizontal: 'center', bold: true } };
+  roleRow[lastCol] = { value: 'Supervisor', style: { ...XLSX_PLAIN_STYLE, horizontal: 'center', bold: true } };
+  rows.push(roleRow);
+
+  rows.push([]);
+  rows.push([]);
+  rows.push([]);
+
+  const tteRow: Array<XlsxCellSpec | null> = Array.from({ length: colCount }, () => null);
+  const tteStyle: XlsxCellStyle = {
+    fontName: FONT_NAME,
+    fontSize: 9,
+    italic: true,
+    fontColor: '475569',
+    horizontal: 'center',
+    vertical: 'center',
+    border: 'none',
+  };
+  tteRow[0] = { value: TTE_LABEL_TEXT, style: tteStyle };
+  tteRow[midCol] = { value: TTE_LABEL_TEXT, style: tteStyle };
+  tteRow[lastCol] = { value: TTE_LABEL_TEXT, style: tteStyle };
+  rows.push(tteRow);
+
+  const nameRow: Array<XlsxCellSpec | null> = Array.from({ length: colCount }, () => null);
+  const nameStyle: XlsxCellStyle = {
+    fontName: FONT_NAME,
+    fontSize: 10,
+    bold: true,
+    horizontal: 'center',
+    vertical: 'center',
+    border: 'none',
+  };
+  nameRow[0] = { value: admin.anggotaTimName || '-', style: nameStyle };
+  nameRow[midCol] = { value: admin.ketuaTimName || '-', style: nameStyle };
+  nameRow[lastCol] = { value: admin.supervisorName || '-', style: nameStyle };
+  rows.push(nameRow);
 }
 
 export function exportKkpnToXlsx(model: KkpnDocumentModel): Blob {
-  const wb = XLSX.utils.book_new();
   const { admin } = model;
+  const sheets: XlsxSheetSpec[] = [];
 
-  // Sheet 1: Sampul (Tanpa caption atas & tanpa footer)
-  const sampulData: Array<Array<string | number>> = [
-    ['KEMENTERIAN KEUANGAN REPUBLIK INDONESIA'],
-    ['DIREKTORAT JENDERAL PAJAK'],
+  // Sheet 1: Sampul
+  const sampulRows: Array<Array<XlsxCellSpec | null>> = [
+    [{ value: 'KEMENTERIAN KEUANGAN REPUBLIK INDONESIA', style: { ...XLSX_TITLE_STYLE, fontSize: 14, horizontal: 'center' } }],
+    [{ value: 'DIREKTORAT JENDERAL PAJAK', style: { ...XLSX_TITLE_STYLE, fontSize: 13, horizontal: 'center' } }],
     [],
-    ['KERTAS KERJA PENILAIAN'],
+    [{ value: 'KERTAS KERJA PENILAIAN', style: { ...XLSX_TITLE_STYLE, fontSize: 15, horizontal: 'center', fillColor: SOFT_FILL, border: 'all' } }],
     [],
-    ['Penilaian untuk menentukan nilai:', 'Bisnis'],
+    [
+      { value: 'Penilaian untuk menentukan nilai:', style: { ...XLSX_TD_BASE, bold: true, fillColor: GRAY_FILL } },
+      { value: 'Bisnis', style: { ...XLSX_TD_BASE, bold: true } },
+    ],
   ];
-  const wsSampul = XLSX.utils.aoa_to_sheet(sampulData);
-  wsSampul['!cols'] = [{ wch: 40 }, { wch: 52 }];
-  XLSX.utils.book_append_sheet(wb, wsSampul, 'Sampul');
+  sheets.push({
+    name: 'Sampul',
+    rows: sampulRows,
+    merges: [
+      { s: { r: 0, c: 0 }, e: { r: 0, c: 1 } },
+      { s: { r: 1, c: 0 }, e: { r: 1, c: 1 } },
+      { s: { r: 3, c: 0 }, e: { r: 3, c: 1 } },
+    ],
+    colWidths: [{ min: 36, max: 42 }, { min: 44, max: 54 }],
+    rowHeights: { 0: 26, 1: 24, 3: 32, 5: 24 },
+  });
 
   // Sheet 2: Bagian I SPPn
-  const s1Rows: Array<Array<string | number>> = [
-    ['KEMENTERIAN KEUANGAN REPUBLIK INDONESIA — DIREKTORAT JENDERAL PAJAK'],
-    [`${admin.kanwilDjp} — ${admin.namaUnitKerja}`],
-    [admin.alamatUnitKerja],
-    [],
-    ['I. Rincian Surat Perintah Penilaian (SPPn)'],
-    [],
-    ['1. Surat Perintah Penilaian'],
-    ['a.', 'Nomor', model.bagianI.sppnNomor],
-    ['b.', 'Tanggal', model.bagianI.sppnTanggal],
-    [],
-    ['2. Atas Wajib Pajak'],
-    ['a.', 'Nama', model.bagianI.wpNama],
-    ['b.', 'NPWP', model.bagianI.wpNpwp],
-    ['c.', 'Alamat', model.bagianI.wpAlamat],
-    ['d.', 'Tahun Pajak', model.bagianI.wpTahunPajak],
-    [],
-    ['3. Atas Objek Penilaian'],
-    ['a.', 'Jenis Penilaian', model.bagianI.objJenisPenilaian],
-    ['b.', 'Objek Penilaian', model.bagianI.objPenilaian],
-    ['c.', 'Nama Objek Penilaian', model.bagianI.objNama],
-    ['d.', 'NPWP Objek Penilaian', model.bagianI.objNpwp],
-    ['e.', 'Alamat Objek Penilaian', model.bagianI.objAlamat],
-    ['f.', 'NOP', model.bagianI.objNop],
-  ];
-  const b1SigRow = appendSignatureRowsXlsx(s1Rows, model);
-  const ws1 = XLSX.utils.aoa_to_sheet(s1Rows);
-  applyBannerMergeXlsx(ws1, b1SigRow, 3);
-  ws1['!cols'] = [{ wch: 16 }, { wch: 28 }, { wch: 36 }, { wch: 32 }];
-  XLSX.utils.book_append_sheet(wb, ws1, 'I_SPPn');
+  const s1Rows: Array<Array<XlsxCellSpec | null>> = [];
+  const s1Merges: XlsxMergeSpec[] = [];
+  const pushS1Merged = (text: string, style: XlsxCellStyle) => {
+    const r = s1Rows.length;
+    s1Rows.push([{ value: text, style }]);
+    s1Merges.push({ s: { r, c: 0 }, e: { r, c: 3 } });
+  };
+  const pushS1Kv = (code: string, label: string, value: string, isTextId = false) => {
+    const r = s1Rows.length;
+    s1Rows.push([
+      { value: code, style: { ...XLSX_TD_BASE, horizontal: 'center' } },
+      { value: label, style: { ...XLSX_TD_BASE, bold: true, fillColor: SOFT_FILL } },
+      { value: value || '-', style: { ...XLSX_TD_BASE, numFmt: isTextId ? '@' : undefined } },
+      null,
+    ]);
+    s1Merges.push({ s: { r, c: 2 }, e: { r, c: 3 } });
+  };
+
+  pushS1Merged('KEMENTERIAN KEUANGAN REPUBLIK INDONESIA - DIREKTORAT JENDERAL PAJAK', {
+    ...XLSX_TITLE_STYLE,
+    fontSize: 11,
+    horizontal: 'center',
+  });
+  pushS1Merged(`${admin.kanwilDjp} - ${admin.namaUnitKerja}`, {
+    ...XLSX_SUBTITLE_STYLE,
+    horizontal: 'center',
+  });
+  pushS1Merged(admin.alamatUnitKerja, {
+    ...XLSX_PLAIN_STYLE,
+    fontSize: 9,
+    horizontal: 'center',
+  });
+  s1Rows.push([]);
+  pushS1Merged('I. Rincian Surat Perintah Penilaian (SPPn)', XLSX_TITLE_STYLE);
+  s1Rows.push([]);
+  pushS1Merged('1. Surat Perintah Penilaian', XLSX_GROUP_STYLE);
+  pushS1Kv('a.', 'Nomor', model.bagianI.sppnNomor, true);
+  pushS1Kv('b.', 'Tanggal', model.bagianI.sppnTanggal);
+  s1Rows.push([]);
+  pushS1Merged('2. Atas Wajib Pajak', XLSX_GROUP_STYLE);
+  pushS1Kv('a.', 'Nama', model.bagianI.wpNama);
+  pushS1Kv('b.', 'NPWP', model.bagianI.wpNpwp, true);
+  pushS1Kv('c.', 'Alamat', model.bagianI.wpAlamat);
+  pushS1Kv('d.', 'Tahun Pajak', model.bagianI.wpTahunPajak, true);
+  s1Rows.push([]);
+  pushS1Merged('3. Atas Objek Penilaian', XLSX_GROUP_STYLE);
+  pushS1Kv('a.', 'Jenis Penilaian', model.bagianI.objJenisPenilaian);
+  pushS1Kv('b.', 'Objek Penilaian', model.bagianI.objPenilaian);
+  pushS1Kv('c.', 'Nama Objek Penilaian', model.bagianI.objNama);
+  pushS1Kv('d.', 'NPWP Objek Penilaian', model.bagianI.objNpwp, true);
+  pushS1Kv('e.', 'Alamat Objek Penilaian', model.bagianI.objAlamat);
+  pushS1Kv('f.', 'NOP', model.bagianI.objNop, true);
+
+  appendStyledSignatureBlockXlsx(s1Rows, s1Merges, model, 4);
+  sheets.push({
+    name: 'I_SPPn',
+    rows: s1Rows,
+    merges: s1Merges,
+    colWidths: [{ fixed: 8 }, { min: 26, max: 30 }, { min: 32, max: 40 }, { min: 28, max: 34 }],
+  });
 
   // Sheet 3: Bagian II Penentuan Pendekatan
-  const s2Rows: Array<Array<string | number>> = [
-    ['II. Penentuan Pendekatan Penilaian (SE-2/PJ/2026)'],
-    [model.bagianII.leadText],
-    [],
-    [
-      'No.',
-      'Kategori Objek Penilaian',
-      'Kondisi terkait Objek',
-      'Pendekatan Penilaian',
-      'Beri tanda (x) pada baris yang sesuai*',
-    ],
-  ];
+  const s2Rows: Array<Array<XlsxCellSpec | null>> = [];
+  const s2Merges: XlsxMergeSpec[] = [];
+  const pushS2Merged = (text: string, style: XlsxCellStyle) => {
+    const r = s2Rows.length;
+    s2Rows.push([{ value: text, style }]);
+    s2Merges.push({ s: { r, c: 0 }, e: { r, c: 4 } });
+  };
+
+  pushS2Merged('II. Penentuan Pendekatan Penilaian (SE-2/PJ/2026)', XLSX_TITLE_STYLE);
+  pushS2Merged(model.bagianII.leadText, XLSX_PLAIN_STYLE);
+  s2Rows.push([]);
+  s2Rows.push([
+    { value: 'No.', style: XLSX_TH_STYLE },
+    { value: 'Kategori Objek Penilaian', style: XLSX_TH_STYLE },
+    { value: 'Kondisi terkait Objek', style: XLSX_TH_STYLE },
+    { value: 'Pendekatan Penilaian', style: XLSX_TH_STYLE },
+    { value: 'Beri tanda (x) pada baris yang sesuai*', style: XLSX_TH_STYLE },
+  ]);
   for (const grp of model.bagianII.groups) {
-    s2Rows.push([`${grp.headingPrefix}${grp.headingUnderline}`]);
+    pushS2Merged(`${grp.headingPrefix}${grp.headingUnderline}`, XLSX_GROUP_STYLE);
     for (const r of grp.rows) {
-      s2Rows.push([r.no, r.kategori, r.kondisi, r.pendekatan, r.marked ? 'X' : '']);
+      const base = r.marked ? XLSX_AMBER_STYLE : XLSX_TD_BASE;
+      s2Rows.push([
+        { value: r.no, style: { ...base, horizontal: 'center' } },
+        { value: r.kategori, style: { ...base, horizontal: 'left' } },
+        { value: r.kondisi, style: { ...base, horizontal: 'left' } },
+        { value: r.pendekatan, style: { ...base, horizontal: 'left' } },
+        { value: r.marked ? 'X' : '', style: { ...base, horizontal: 'center', bold: r.marked } },
+      ]);
     }
   }
-  s2Rows.push(['*Pilih hanya salah satu baris yang sesuai.']);
-  const b2SigRow = appendSignatureRowsXlsx(s2Rows, model);
-  const ws2 = XLSX.utils.aoa_to_sheet(s2Rows);
-  applyBannerMergeXlsx(ws2, b2SigRow, 4);
-  ws2['!cols'] = [{ wch: 8 }, { wch: 26 }, { wch: 22 }, { wch: 28 }, { wch: 34 }];
-  XLSX.utils.book_append_sheet(wb, ws2, 'II_Pendekatan');
+  pushS2Merged('*Pilih hanya salah satu baris yang sesuai.', { ...XLSX_PLAIN_STYLE, italic: true, fontSize: 9 });
+  appendStyledSignatureBlockXlsx(s2Rows, s2Merges, model, 5);
+  sheets.push({
+    name: 'II_Pendekatan',
+    rows: s2Rows,
+    merges: s2Merges,
+    colWidths: [
+      { fixed: 7 },
+      { min: 24, max: 30 },
+      { min: 22, max: 28 },
+      { min: 26, max: 34 },
+      { min: 24, max: 30 },
+    ],
+    orientation: 'landscape',
+  });
 
   // Sheet 4: Bagian III Data yang Tersedia
-  const s3Rows: Array<Array<string | number>> = [
-    ['III. Data yang Tersedia (SE-2/PJ/2026)'],
-    [],
-    ['1.', 'Objek Penilaian', model.bagianIII.objekPenilaian],
-    ['2.', 'Kategori Objek Penilaian', model.bagianIII.kategoriLabel],
-    ['3.', 'Kondisi terkait Objek', model.bagianIII.kondisiLabel],
-    [],
-    ['Data yang Tersedia — a. untuk objek Penilaian berupa bisnis'],
-    ['No.', 'Data Makro Ekonomi', 'Data Sektor Industri', 'Data Objek Penilaian', 'Keterangan'],
-    ...model.bagianIII.rows.map((r) => [
-      r.no,
-      r.macroLabel,
-      r.industryLabel,
-      r.objectLabel,
-      r.keterangan,
-    ]),
-  ];
-  const b3SigRow = appendSignatureRowsXlsx(s3Rows, model);
-  const ws3 = XLSX.utils.aoa_to_sheet(s3Rows);
-  applyBannerMergeXlsx(ws3, b3SigRow, 4);
-  ws3['!cols'] = [{ wch: 6 }, { wch: 32 }, { wch: 30 }, { wch: 42 }, { wch: 40 }];
-  XLSX.utils.book_append_sheet(wb, ws3, 'III_Data_Tersedia');
+  const s3Rows: Array<Array<XlsxCellSpec | null>> = [];
+  const s3Merges: XlsxMergeSpec[] = [];
+  const pushS3Merged = (text: string, style: XlsxCellStyle) => {
+    const r = s3Rows.length;
+    s3Rows.push([{ value: text, style }]);
+    s3Merges.push({ s: { r, c: 0 }, e: { r, c: 4 } });
+  };
+  const pushS3Meta = (num: string, label: string, val: string) => {
+    const r = s3Rows.length;
+    s3Rows.push([
+      { value: num, style: { ...XLSX_TD_BASE, horizontal: 'center' } },
+      { value: label, style: { ...XLSX_TD_BASE, bold: true, fillColor: SOFT_FILL } },
+      { value: val || '-', style: XLSX_TD_BASE },
+      null,
+      null,
+    ]);
+    s3Merges.push({ s: { r, c: 2 }, e: { r, c: 4 } });
+  };
 
-  // Sheet 5: Bagian IV Penghitungan Nilai (Tanpa DIBULATKAN)
-  const s4Rows: Array<Array<string | number>> = [
-    ['IV. Penghitungan Nilai (SE-2/PJ/2026)'],
-    ['Tanggal Penilaian', model.bagianIV.tanggalPenilaian],
-    ['Pendekatan', model.bagianIV.pendekatan],
-    [],
-    ['Sumber Data'],
-    ...model.bagianIV.sumberDataLines.map((l) => [l]),
-    [],
-    ['Metode Penilaian'],
-    [model.bagianIV.metodePenilaianText],
-    [],
-    ['Asumsi dan Kondisi Pembatas'],
-    ...model.bagianIV.asumsiPembatasLines.map((l) => [l]),
-    [],
-    ['PERHITUNGAN'],
-    ['URAIAN', 'NILAI (Rp)', 'FAKTOR DISKONTO', 'PRESENT VALUE (Rp)'],
-    ...model.bagianIV.calculationRows.map((row) => [
-      row.uraian,
-      row.nilai !== null ? Math.round(row.nilai) : '',
-      row.faktorDiskontoDisplay,
-      row.presentValue !== null ? Math.round(row.presentValue) : '',
-    ]),
-  ];
-  const b4SigRow = appendSignatureRowsXlsx(s4Rows, model);
-  const ws4 = XLSX.utils.aoa_to_sheet(s4Rows);
-  applyBannerMergeXlsx(ws4, b4SigRow, 3);
-  ws4['!cols'] = [{ wch: 48 }, { wch: 24 }, { wch: 18 }, { wch: 24 }];
-  XLSX.utils.book_append_sheet(wb, ws4, 'IV_Penghitungan');
+  pushS3Merged('III. Data yang Tersedia (SE-2/PJ/2026)', XLSX_TITLE_STYLE);
+  s3Rows.push([]);
+  pushS3Meta('1.', 'Objek Penilaian', model.bagianIII.objekPenilaian);
+  pushS3Meta('2.', 'Kategori Objek Penilaian', model.bagianIII.kategoriLabel);
+  pushS3Meta('3.', 'Kondisi terkait Objek', model.bagianIII.kondisiLabel);
+  s3Rows.push([]);
+  pushS3Merged('Data yang Tersedia: a. untuk objek Penilaian berupa bisnis', XLSX_SUBTITLE_STYLE);
+  s3Rows.push([
+    { value: 'No.', style: XLSX_TH_STYLE },
+    { value: 'Data Makro Ekonomi', style: XLSX_TH_STYLE },
+    { value: 'Data Sektor Industri', style: XLSX_TH_STYLE },
+    { value: 'Data Objek Penilaian', style: XLSX_TH_STYLE },
+    { value: 'Keterangan', style: XLSX_TH_STYLE },
+  ]);
+  for (const r of model.bagianIII.rows) {
+    s3Rows.push([
+      { value: r.no, style: { ...XLSX_TD_BASE, horizontal: 'center' } },
+      { value: r.macroLabel, style: XLSX_TD_BASE },
+      { value: r.industryLabel, style: XLSX_TD_BASE },
+      { value: r.objectLabel, style: XLSX_TD_BASE },
+      { value: r.keterangan, style: XLSX_TD_BASE },
+    ]);
+  }
+  appendStyledSignatureBlockXlsx(s3Rows, s3Merges, model, 5);
+  sheets.push({
+    name: 'III_Data_Tersedia',
+    rows: s3Rows,
+    merges: s3Merges,
+    colWidths: [
+      { fixed: 7 },
+      { min: 28, max: 34 },
+      { min: 26, max: 32 },
+      { min: 34, max: 44 },
+      { min: 32, max: 42 },
+    ],
+    orientation: 'landscape',
+  });
+
+  // Sheet 5: Bagian IV Penghitungan Nilai
+  const s4Rows: Array<Array<XlsxCellSpec | null>> = [];
+  const s4Merges: XlsxMergeSpec[] = [];
+  const pushS4Merged = (text: string, style: XlsxCellStyle) => {
+    const r = s4Rows.length;
+    s4Rows.push([{ value: text, style }]);
+    s4Merges.push({ s: { r, c: 0 }, e: { r, c: 3 } });
+  };
+  const pushS4Meta = (label: string, val: string) => {
+    const r = s4Rows.length;
+    s4Rows.push([
+      { value: label, style: { ...XLSX_TD_BASE, bold: true, fillColor: SOFT_FILL } },
+      { value: val || '-', style: XLSX_TD_BASE },
+      null,
+      null,
+    ]);
+    s4Merges.push({ s: { r, c: 1 }, e: { r, c: 3 } });
+  };
+
+  pushS4Merged('IV. Penghitungan Nilai (SE-2/PJ/2026)', XLSX_TITLE_STYLE);
+  pushS4Meta('Tanggal Penilaian', model.bagianIV.tanggalPenilaian);
+  pushS4Meta('Pendekatan', model.bagianIV.pendekatan);
+  s4Rows.push([]);
+  pushS4Merged('Sumber Data', XLSX_GROUP_STYLE);
+  for (const line of model.bagianIV.sumberDataLines) {
+    pushS4Merged(line, XLSX_TD_BASE);
+  }
+  s4Rows.push([]);
+  pushS4Merged('Metode Penilaian', XLSX_GROUP_STYLE);
+  pushS4Merged(model.bagianIV.metodePenilaianText, XLSX_TD_BASE);
+  s4Rows.push([]);
+  pushS4Merged('Asumsi dan Kondisi Pembatas', XLSX_GROUP_STYLE);
+  for (const line of model.bagianIV.asumsiPembatasLines) {
+    pushS4Merged(line, XLSX_TD_BASE);
+  }
+  s4Rows.push([]);
+  pushS4Merged('PERHITUNGAN', XLSX_SUBTITLE_STYLE);
+  s4Rows.push([
+    { value: 'URAIAN', style: XLSX_TH_STYLE },
+    { value: 'NILAI (Rp)', style: XLSX_TH_STYLE },
+    { value: 'FAKTOR DISKONTO', style: XLSX_TH_STYLE },
+    { value: 'PRESENT VALUE (Rp)', style: XLSX_TH_STYLE },
+  ]);
+  for (const row of model.bagianIV.calculationRows) {
+    const base: XlsxCellStyle = row.isHighlight
+      ? XLSX_TOTAL_STYLE
+      : { ...XLSX_TD_BASE, bold: Boolean(row.isBold) };
+    s4Rows.push([
+      { value: row.uraian, style: { ...base, horizontal: 'left' } },
+      {
+        value: row.nilai !== null ? Math.round(row.nilai) : null,
+        style: { ...base, horizontal: 'right', numFmt: '#,##0' },
+      },
+      {
+        value: row.faktorDiskontoDisplay,
+        style: { ...base, horizontal: 'center' },
+      },
+      {
+        value: row.presentValue !== null ? Math.round(row.presentValue) : null,
+        style: { ...base, horizontal: 'right', numFmt: '#,##0' },
+      },
+    ]);
+  }
+  appendStyledSignatureBlockXlsx(s4Rows, s4Merges, model, 4);
+  sheets.push({
+    name: 'IV_Penghitungan',
+    rows: s4Rows,
+    merges: s4Merges,
+    colWidths: [
+      { min: 42, max: 52 },
+      { min: 22, max: 28 },
+      { min: 18, max: 22 },
+      { min: 22, max: 28 },
+    ],
+    orientation: 'landscape',
+  });
 
   // Sheet 6: Lampiran WACC, DLOC, DLOM
-  const sLampRows: Array<Array<string | number>> = [
-    [`LAMPIRAN BAGIAN IV — RINCIAN WACC (BASIS T-1 TAHUN ${model.bagianIV.waccBasisYear}), DLOC & DLOM`],
-    [],
-    ['A. Rincian Perhitungan Tingkat Diskonto (WACC / CAPM & Hamada)'],
-    ['Parameter', 'Simbol', 'Nilai', 'Sumber / Formula'],
-    ...model.bagianIV.waccLines.map((l) => [l.parameter, l.simbol, l.nilaiDisplay, l.sumber]),
-    [],
-    [
-      `B. Rincian Skoring DLOC (${model.bagianIV.dlocSummary.profil}) — Rentang ${model.bagianIV.dlocSummary.rangeDisplay}`,
+  const sLampRows: Array<Array<XlsxCellSpec | null>> = [];
+  const sLampMerges: XlsxMergeSpec[] = [];
+  const pushLampMerged = (text: string, style: XlsxCellStyle) => {
+    const r = sLampRows.length;
+    sLampRows.push([{ value: text, style }]);
+    sLampMerges.push({ s: { r, c: 0 }, e: { r, c: 3 } });
+  };
+
+  pushLampMerged(
+    `LAMPIRAN BAGIAN IV: RINCIAN WACC (BASIS T-1 TAHUN ${model.bagianIV.waccBasisYear}), DLOC & DLOM`,
+    XLSX_TITLE_STYLE
+  );
+  sLampRows.push([]);
+  pushLampMerged('A. Rincian Perhitungan Tingkat Diskonto (WACC / CAPM & Hamada)', XLSX_SUBTITLE_STYLE);
+  sLampRows.push([
+    { value: 'Parameter', style: XLSX_TH_STYLE },
+    { value: 'Simbol', style: XLSX_TH_STYLE },
+    { value: 'Nilai', style: XLSX_TH_STYLE },
+    { value: 'Sumber / Formula', style: XLSX_TH_STYLE },
+  ]);
+  for (const l of model.bagianIV.waccLines) {
+    const isKey = /wacc|biaya ekuitas|cost of equity/i.test(l.parameter);
+    const base = isKey ? XLSX_AMBER_STYLE : XLSX_TD_BASE;
+    sLampRows.push([
+      { value: l.parameter, style: { ...base, horizontal: 'left' } },
+      { value: l.simbol, style: { ...base, horizontal: 'center' } },
+      { value: l.nilaiDisplay, style: { ...base, horizontal: 'center' } },
+      { value: l.sumber, style: { ...base, horizontal: 'left' } },
+    ]);
+  }
+  sLampRows.push([]);
+  pushLampMerged(
+    `B. Rincian Skoring DLOC (${model.bagianIV.dlocSummary.profil}) - Rentang ${model.bagianIV.dlocSummary.rangeDisplay}`,
+    XLSX_SUBTITLE_STYLE
+  );
+  sLampRows.push([
+    { value: 'No.', style: XLSX_TH_STYLE },
+    { value: 'Faktor Penilaian', style: XLSX_TH_STYLE },
+    { value: 'Kondisi / Pilihan Penilai', style: XLSX_TH_STYLE },
+    { value: 'Skor', style: XLSX_TH_STYLE },
+  ]);
+  for (const f of model.bagianIV.dlocSummary.factors) {
+    sLampRows.push([
+      { value: f.no, style: { ...XLSX_TD_BASE, horizontal: 'center' } },
+      { value: f.faktor, style: XLSX_TD_BASE },
+      { value: f.pilihan, style: XLSX_TD_BASE },
+      { value: f.skor, style: { ...XLSX_TD_BASE, horizontal: 'center' } },
+    ]);
+  }
+  const dlocTotRow = sLampRows.length;
+  sLampRows.push([
+    { value: 'Total Skor & DLOC Diterapkan', style: { ...XLSX_TOTAL_STYLE, horizontal: 'center' } },
+    null,
+    {
+      value: `${formatIdPct(model.bagianIV.dlocSummary.appliedPct, 2)} (Indikasi: ${formatIdPct(model.bagianIV.dlocSummary.computedPct, 2)})`,
+      style: { ...XLSX_TOTAL_STYLE, horizontal: 'center' },
+    },
+    {
+      value: `${model.bagianIV.dlocSummary.totalScore} / ${model.bagianIV.dlocSummary.maxScore}`,
+      style: { ...XLSX_TOTAL_STYLE, horizontal: 'center' },
+    },
+  ]);
+  sLampMerges.push({ s: { r: dlocTotRow, c: 0 }, e: { r: dlocTotRow, c: 1 } });
+
+  sLampRows.push([]);
+  pushLampMerged(
+    `C. Rincian Skoring DLOM (${model.bagianIV.dlomSummary.kodeGrid} / ${model.bagianIV.dlomSummary.kodeMnemonic}) - Rentang ${model.bagianIV.dlomSummary.rangeDisplay}`,
+    XLSX_SUBTITLE_STYLE
+  );
+  sLampRows.push([
+    { value: 'No.', style: XLSX_TH_STYLE },
+    { value: 'Faktor Penilaian', style: XLSX_TH_STYLE },
+    { value: 'Kondisi / Pilihan Penilai', style: XLSX_TH_STYLE },
+    { value: 'Skor', style: XLSX_TH_STYLE },
+  ]);
+  for (const f of model.bagianIV.dlomSummary.factors) {
+    sLampRows.push([
+      { value: f.no, style: { ...XLSX_TD_BASE, horizontal: 'center' } },
+      { value: f.faktor, style: XLSX_TD_BASE },
+      { value: f.pilihan, style: XLSX_TD_BASE },
+      { value: f.skor, style: { ...XLSX_TD_BASE, horizontal: 'center' } },
+    ]);
+  }
+  const dlomTotRow = sLampRows.length;
+  sLampRows.push([
+    { value: 'Total Skor & DLOM Diterapkan', style: { ...XLSX_TOTAL_STYLE, horizontal: 'center' } },
+    null,
+    {
+      value: `${formatIdPct(model.bagianIV.dlomSummary.appliedPct, 2)} (Indikasi: ${formatIdPct(model.bagianIV.dlomSummary.computedPct, 2)})`,
+      style: { ...XLSX_TOTAL_STYLE, horizontal: 'center' },
+    },
+    {
+      value: `${model.bagianIV.dlomSummary.totalScore} / ${model.bagianIV.dlomSummary.maxScore}`,
+      style: { ...XLSX_TOTAL_STYLE, horizontal: 'center' },
+    },
+  ]);
+  sLampMerges.push({ s: { r: dlomTotRow, c: 0 }, e: { r: dlomTotRow, c: 1 } });
+
+  appendStyledSignatureBlockXlsx(sLampRows, sLampMerges, model, 4);
+  sheets.push({
+    name: 'Lamp_WACC_DLOC_DLOM',
+    rows: sLampRows,
+    merges: sLampMerges,
+    colWidths: [
+      { min: 28, max: 36 },
+      { min: 22, max: 28 },
+      { min: 30, max: 38 },
+      { min: 28, max: 38 },
     ],
-    ['No.', 'Faktor Penilaian', 'Kondisi / Pilihan Penilai', 'Skor'],
-    ...model.bagianIV.dlocSummary.factors.map((f) => [f.no, f.faktor, f.pilihan, f.skor]),
-    [
-      '',
-      'Total Skor & DLOC Diterapkan',
-      `${formatIdPct(model.bagianIV.dlocSummary.appliedPct, 2)} (Indikasi: ${formatIdPct(model.bagianIV.dlocSummary.computedPct, 2)})`,
-      `${model.bagianIV.dlocSummary.totalScore} / ${model.bagianIV.dlocSummary.maxScore}`,
-    ],
-    [],
-    [
-      `C. Rincian Skoring DLOM (${model.bagianIV.dlomSummary.kodeGrid} / ${model.bagianIV.dlomSummary.kodeMnemonic}) — Rentang ${model.bagianIV.dlomSummary.rangeDisplay}`,
-    ],
-    ['No.', 'Faktor Penilaian', 'Kondisi / Pilihan Penilai', 'Skor'],
-    ...model.bagianIV.dlomSummary.factors.map((f) => [f.no, f.faktor, f.pilihan, f.skor]),
-    [
-      '',
-      'Total Skor & DLOM Diterapkan',
-      `${formatIdPct(model.bagianIV.dlomSummary.appliedPct, 2)} (Indikasi: ${formatIdPct(model.bagianIV.dlomSummary.computedPct, 2)})`,
-      `${model.bagianIV.dlomSummary.totalScore} / ${model.bagianIV.dlomSummary.maxScore}`,
-    ],
-  ];
-  const bLampSigRow = appendSignatureRowsXlsx(sLampRows, model);
-  const wsLamp = XLSX.utils.aoa_to_sheet(sLampRows);
-  applyBannerMergeXlsx(wsLamp, bLampSigRow, 3);
-  wsLamp['!cols'] = [{ wch: 36 }, { wch: 24 }, { wch: 34 }, { wch: 34 }];
-  XLSX.utils.book_append_sheet(wb, wsLamp, 'Lamp_WACC_DLOC_DLOM');
+    orientation: 'landscape',
+  });
 
   // Sheet 7: Bagian V Perbandingan Nilai + Tabel Alokasi Lapisan Tarif Progresif
   const s5 = model.bagianV.stage5Summary;
-  const s5Rows: Array<Array<string | number>> = [
-    ['V. Perbandingan Nilai (SE-2/PJ/2026)'],
-    [],
-    ['URAIAN', 'MENURUT WAJIB PAJAK (Rp.)', 'MENURUT PENILAI PAJAK (Rp.)', 'SELISIH (Rp.)'],
-    [
-      `PENILAIAN BISNIS — ${model.bagianV.uraianObjek}`,
-      Math.round(model.bagianV.nilaiWajibPajak),
-      Math.round(model.bagianV.nilaiPenilaiPajak),
-      Math.round(model.bagianV.selisihNilai),
-    ],
-    ['Selisih Nilai', '', '', Math.round(model.bagianV.selisihNilai)],
-    [],
-    ['Basis Pembanding Wajib Pajak', model.bagianV.wpBasisLabel],
-    [],
-    ['Catatan Tambahan — Rincian Mekanisme Pengenaan Pajak Penghasilan (PPh) (Tahap 5)'],
-    ['URAIAN', 'KETERANGAN', 'NILAI (Rp)'],
-    [
-      `1. Dasar Pengenaan Pajak (${s5.isGrossRegime ? 'Nilai Bruto FMV' : 'Capital Gain'})`,
-      s5.dppDescription,
-      Math.round(s5.dppAmount),
-    ],
-    [
-      '2. Tarif PPh',
-      `${s5.regimeShortLabel} (Tarif Efektif Rata-Rata: ${formatIdPct(s5.tarifEfektifPct, 2)})`,
-      formatIdPct(s5.tarifEfektifPct, 2),
-    ],
-    [
-      '3. PPh Terutang',
-      `Total Potensi PPh Terutang atas ${s5.isGrossRegime ? 'Nilai Bruto Pengalihan Saham' : 'Capital Gain'}`,
-      Math.round(s5.potensiPphTerutang),
-    ],
-  ];
+  const s5Rows: Array<Array<XlsxCellSpec | null>> = [];
+  const s5Merges: XlsxMergeSpec[] = [];
+  const pushS5Merged = (text: string, style: XlsxCellStyle, lastCol = 4) => {
+    const r = s5Rows.length;
+    s5Rows.push([{ value: text, style }]);
+    s5Merges.push({ s: { r, c: 0 }, e: { r, c: lastCol } });
+  };
+
+  pushS5Merged('V. Perbandingan Nilai (SE-2/PJ/2026)', XLSX_TITLE_STYLE);
+  s5Rows.push([]);
+  const vHeaderRow = s5Rows.length;
+  s5Rows.push([
+    { value: 'URAIAN', style: XLSX_TH_STYLE },
+    null,
+    { value: 'MENURUT WAJIB PAJAK (Rp)', style: XLSX_TH_STYLE },
+    { value: 'MENURUT PENILAI PAJAK (Rp)', style: XLSX_TH_STYLE },
+    { value: 'SELISIH (Rp)', style: XLSX_TH_STYLE },
+  ]);
+  s5Merges.push({ s: { r: vHeaderRow, c: 0 }, e: { r: vHeaderRow, c: 1 } });
+
+  const vDataRow = s5Rows.length;
+  s5Rows.push([
+    { value: `PENILAIAN BISNIS: ${model.bagianV.uraianObjek}`, style: XLSX_TD_BASE },
+    null,
+    {
+      value: Math.round(model.bagianV.nilaiWajibPajak),
+      style: { ...XLSX_TD_BASE, horizontal: 'right', numFmt: '#,##0' },
+    },
+    {
+      value: Math.round(model.bagianV.nilaiPenilaiPajak),
+      style: { ...XLSX_TD_BASE, horizontal: 'right', numFmt: '#,##0' },
+    },
+    {
+      value: Math.round(model.bagianV.selisihNilai),
+      style: { ...XLSX_TD_BASE, horizontal: 'right', numFmt: '#,##0' },
+    },
+  ]);
+  s5Merges.push({ s: { r: vDataRow, c: 0 }, e: { r: vDataRow, c: 1 } });
+
+  const selisihRowIdx = s5Rows.length;
+  s5Rows.push([
+    { value: 'Selisih Nilai', style: { ...XLSX_AMBER_STYLE, horizontal: 'center' } },
+    null,
+    null,
+    null,
+    {
+      value: Math.round(model.bagianV.selisihNilai),
+      style: { ...XLSX_AMBER_STYLE, horizontal: 'right', numFmt: '#,##0' },
+    },
+  ]);
+  s5Merges.push({ s: { r: selisihRowIdx, c: 0 }, e: { r: selisihRowIdx, c: 3 } });
+  s5Rows.push([]);
+  const wpBasisRow = s5Rows.length;
+  s5Rows.push([
+    { value: 'Basis Pembanding Wajib Pajak', style: { ...XLSX_TD_BASE, bold: true, fillColor: SOFT_FILL } },
+    null,
+    { value: model.bagianV.wpBasisLabel, style: XLSX_TD_BASE },
+    null,
+    null,
+  ]);
+  s5Merges.push({ s: { r: wpBasisRow, c: 0 }, e: { r: wpBasisRow, c: 1 } });
+  s5Merges.push({ s: { r: wpBasisRow, c: 2 }, e: { r: wpBasisRow, c: 4 } });
+
+  s5Rows.push([]);
+  pushS5Merged(
+    'Catatan Tambahan: Rincian Mekanisme Pengenaan Pajak Penghasilan (PPh) (Tahap 5)',
+    XLSX_SUBTITLE_STYLE
+  );
+  const pphHeaderRow = s5Rows.length;
+  s5Rows.push([
+    { value: 'URAIAN', style: XLSX_TH_STYLE },
+    null,
+    { value: 'KETERANGAN', style: XLSX_TH_STYLE },
+    null,
+    { value: 'NILAI (Rp)', style: XLSX_TH_STYLE },
+  ]);
+  s5Merges.push({ s: { r: pphHeaderRow, c: 0 }, e: { r: pphHeaderRow, c: 1 } });
+  s5Merges.push({ s: { r: pphHeaderRow, c: 2 }, e: { r: pphHeaderRow, c: 3 } });
+
+  const pushPphRow = (uraian: string, ket: string, val: number | string, isTotal = false) => {
+    const r = s5Rows.length;
+    const base = isTotal ? XLSX_AMBER_STYLE : XLSX_TD_BASE;
+    s5Rows.push([
+      { value: uraian, style: base },
+      null,
+      { value: ket, style: base },
+      null,
+      typeof val === 'number'
+        ? { value: val, style: { ...base, horizontal: 'right', numFmt: '#,##0' } }
+        : { value: val, style: { ...base, horizontal: 'center' } },
+    ]);
+    s5Merges.push({ s: { r, c: 0 }, e: { r, c: 1 } });
+    s5Merges.push({ s: { r, c: 2 }, e: { r, c: 3 } });
+  };
+
+  pushPphRow(
+    `1. Dasar Pengenaan Pajak (${s5.isGrossRegime ? 'Nilai Bruto FMV' : 'Capital Gain'})`,
+    s5.dppDescription,
+    Math.round(s5.dppAmount)
+  );
+  pushPphRow(
+    '2. Tarif PPh',
+    `${s5.regimeShortLabel} (Tarif Efektif Rata-Rata: ${formatIdPct(s5.tarifEfektifPct, 2)})`,
+    formatIdPct(s5.tarifEfektifPct, 2)
+  );
+  pushPphRow(
+    '3. PPh Terutang',
+    `Total Potensi PPh Terutang atas ${s5.isGrossRegime ? 'Nilai Bruto Pengalihan Saham' : 'Capital Gain'}`,
+    Math.round(s5.potensiPphTerutang),
+    true
+  );
 
   if (s5.bracketsProgressionFmv.length > 0) {
     s5Rows.push([]);
+    pushS5Merged(
+      `Tabel Alokasi Lapisan Tarif Progresif (UU HPP No. 7/2021): Total Lapisan Terpakai ${s5.bracketsProgressionFmv.length} dari 5`,
+      XLSX_SUBTITLE_STYLE
+    );
     s5Rows.push([
-      `Tabel Alokasi Lapisan Tarif Progresif (UU HPP No. 7/2021) — Total Lapisan Terpakai: ${s5.bracketsProgressionFmv.length} dari 5`,
-    ]);
-    s5Rows.push([
-      'Lapisan Tarif',
-      'Batas Bracket',
-      'Tarif (%)',
-      'Penghasilan Kena Pajak (Rp)',
-      'Potensi PPh Terutang (Rp)',
+      { value: 'Lapisan Tarif', style: XLSX_TH_STYLE },
+      { value: 'Batas Bracket', style: XLSX_TH_STYLE },
+      { value: 'Tarif (%)', style: XLSX_TH_STYLE },
+      { value: 'Penghasilan Kena Pajak (Rp)', style: XLSX_TH_STYLE },
+      { value: 'Potensi PPh Terutang (Rp)', style: XLSX_TH_STYLE },
     ]);
     for (const b of s5.bracketsProgressionFmv) {
       s5Rows.push([
-        b.label,
-        b.description,
-        `${b.ratePct}%`,
-        Math.round(b.taxableInBracket),
-        Math.round(b.taxAmountInBracket),
+        { value: b.label, style: XLSX_TD_BASE },
+        { value: b.description, style: XLSX_TD_BASE },
+        { value: b.ratePct / 100, style: { ...XLSX_TD_BASE, horizontal: 'center', numFmt: '0.00%' } },
+        { value: Math.round(b.taxableInBracket), style: { ...XLSX_TD_BASE, horizontal: 'right', numFmt: '#,##0' } },
+        { value: Math.round(b.taxAmountInBracket), style: { ...XLSX_TD_BASE, horizontal: 'right', numFmt: '#,##0' } },
       ]);
     }
+    const brTotRow = s5Rows.length;
     s5Rows.push([
-      'Total PPh Progresif Terutang',
-      '',
-      formatIdPct(s5.tarifEfektifPct, 2),
-      Math.round(Math.max(0, s5.capitalGainFmv)),
-      Math.round(s5.potensiPphTerutang),
+      { value: 'Total PPh Progresif Terutang', style: { ...XLSX_TOTAL_STYLE, horizontal: 'center' } },
+      null,
+      { value: formatIdPct(s5.tarifEfektifPct, 2), style: { ...XLSX_TOTAL_STYLE, horizontal: 'center' } },
+      { value: Math.round(Math.max(0, s5.capitalGainFmv)), style: { ...XLSX_TOTAL_STYLE, horizontal: 'right', numFmt: '#,##0' } },
+      { value: Math.round(s5.potensiPphTerutang), style: { ...XLSX_TOTAL_STYLE, horizontal: 'right', numFmt: '#,##0' } },
     ]);
+    s5Merges.push({ s: { r: brTotRow, c: 0 }, e: { r: brTotRow, c: 1 } });
   }
 
-  const b5SigRow = appendSignatureRowsXlsx(s5Rows, model);
-  const ws5 = XLSX.utils.aoa_to_sheet(s5Rows);
-  applyBannerMergeXlsx(ws5, b5SigRow, 4);
-  ws5['!cols'] = [{ wch: 36 }, { wch: 46 }, { wch: 16 }, { wch: 28 }, { wch: 26 }];
-  XLSX.utils.book_append_sheet(wb, ws5, 'V_Perbandingan');
-
-  const out = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
-  return new Blob([out], {
-    type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
+  appendStyledSignatureBlockXlsx(s5Rows, s5Merges, model, 5);
+  sheets.push({
+    name: 'V_Perbandingan',
+    rows: s5Rows,
+    merges: s5Merges,
+    colWidths: [
+      { min: 30, max: 38 },
+      { min: 28, max: 38 },
+      { min: 22, max: 28 },
+      { min: 24, max: 28 },
+      { min: 24, max: 28 },
+    ],
+    orientation: 'landscape',
   });
+
+  return buildStyledXlsxBlob(sheets);
 }
 
 // ============================================================================

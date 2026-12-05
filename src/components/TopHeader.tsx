@@ -6,6 +6,8 @@ import {
   Upload,
   PanelLeftClose,
   PanelLeftOpen,
+  Sun,
+  Moon,
 } from 'lucide-react';
 import { AgentStageId, STAGE_DEFINITIONS } from '../types/agent';
 import { WorkspaceSection } from './Sidebar';
@@ -17,7 +19,9 @@ interface TopHeaderProps {
   activeStage: AgentStageId;
   savedJustNow: boolean;
   isSidebarVisible: boolean;
+  workspaceTheme: 'dark' | 'light';
   onToggleSidebar: () => void;
+  onToggleTheme: () => void;
   onSaveNow: () => void;
   onExportJson: () => void;
   onImportJsonFile: (file: File) => void;
@@ -30,7 +34,9 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
   activeStage,
   savedJustNow,
   isSidebarVisible,
+  workspaceTheme,
   onToggleSidebar,
+  onToggleTheme,
   onSaveNow,
   onExportJson,
   onImportJsonFile,
@@ -46,7 +52,7 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
           ? 'Workspace Kosong'
           : activeSection === 'identity'
             ? 'Identitas Wajib Pajak'
-            : `Tahap ${stageDef.id} — ${stageDef.shortLabel}`;
+            : `Tahap ${stageDef.id}: ${stageDef.shortLabel}`;
 
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -134,6 +140,21 @@ export const TopHeader: React.FC<TopHeaderProps> = ({
               <Save className="w-3.5 h-3.5" />
               <span>Simpan Lokal</span>
             </>
+          )}
+        </button>
+
+        <button
+          type="button"
+          onClick={onToggleTheme}
+          aria-label={workspaceTheme === 'dark' ? 'Ganti ke Tema Terang' : 'Ganti ke Tema Gelap'}
+          aria-pressed={workspaceTheme === 'dark'}
+          title={workspaceTheme === 'dark' ? 'Ganti ke Tema Terang' : 'Ganti ke Tema Gelap'}
+          className="p-1.5 text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md inline-flex items-center justify-center transition-colors shrink-0 cursor-pointer"
+        >
+          {workspaceTheme === 'dark' ? (
+            <Sun className="w-4 h-4 text-amber-700" aria-hidden="true" />
+          ) : (
+            <Moon className="w-4 h-4 text-slate-700" aria-hidden="true" />
           )}
         </button>
       </div>

@@ -1,7 +1,6 @@
 import React, { useMemo, useState } from 'react';
 import {
   AlertTriangle,
-  ArrowRight,
   Building2,
   Calendar,
   CheckCircle2,
@@ -17,6 +16,7 @@ import {
 import { AhuIdentitySyncOptions, AhuTransactionTab } from './AhuTransactionTab';
 import { AhuIdentitySyncPayload, ParsedAhuJsonResult } from '../tools/ahuUtils';
 import {
+  AhuTransactionData,
   ComputedYearMetrics,
   ShareAcquisitionCostBasis,
   TaxPayerCategory,
@@ -58,10 +58,10 @@ interface TaxpayerIdentityViewProps {
 }
 
 const TAXPAYER_CATEGORY_OPTIONS: Array<{ value: TaxPayerCategory; label: string }> = [
-  { value: 'wp_badan_non_bursa', label: 'WP Badan Dalam Negeri — Saham Non-Bursa (Tarif PPh Badan 22%)' },
-  { value: 'wp_op_non_bursa', label: 'WP Orang Pribadi DN — Saham Non-Bursa (Tarif Progresif Pasal 17)' },
+  { value: 'wp_badan_non_bursa', label: 'WP Badan Dalam Negeri: Saham Non-Bursa (Tarif PPh Badan 22%)' },
+  { value: 'wp_op_non_bursa', label: 'WP Orang Pribadi DN: Saham Non-Bursa (Tarif Progresif Pasal 17)' },
   { value: 'saham_bursa_final', label: 'Transaksi Saham Bursa Efek (PPh Final 0,1% Bruto)' },
-  { value: 'wpln_pasal_26', label: 'Wajib Pajak Luar Negeri / WPLN (PPh Pasal 26 — 5% Efektif)' },
+  { value: 'wpln_pasal_26', label: 'Wajib Pajak Luar Negeri / WPLN (PPh Pasal 26, 5% Efektif)' },
 ];
 
 const VALUATION_YEAR_OPTIONS = [2018, 2019, 2020, 2021, 2022, 2023, 2024, 2025, 2026];
@@ -108,10 +108,22 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
     return [base - 4, base - 3, base - 2, base - 1, base];
   }, [meta.lastSptYear]);
 
+  const valuationYearOptions = useMemo(() => {
+    const years = new Set<number>(VALUATION_YEAR_OPTIONS);
+    if (Number.isFinite(meta.valuationYear) && meta.valuationYear > 1900) {
+      years.add(meta.valuationYear);
+    }
+    return Array.from(years).sort((a, b) => a - b);
+  }, [meta.valuationYear]);
+
   const sptYearOptions = useMemo(() => {
     const t = meta.valuationYear;
-    return [t - 3, t - 2, t - 1].filter((y) => y >= 2015);
-  }, [meta.valuationYear]);
+    const base = [t - 3, t - 2, t - 1].filter((y) => y >= 2015);
+    if (Number.isFinite(meta.lastSptYear) && !base.includes(meta.lastSptYear)) {
+      base.push(meta.lastSptYear);
+    }
+    return Array.from(new Set(base)).sort((a, b) => a - b);
+  }, [meta.valuationYear, meta.lastSptYear]);
 
   const applyKluResolution = (rawCode: string, explicitHit?: KluLookupResult | null) => {
     const cleaned = rawCode.replace(/[^\d]/g, '').slice(0, 5);
@@ -172,12 +184,13 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
     }));
   };
 
-  const handleValuationYearChange = (nextT: number) => {
+  const handleValuationYearChange = (nextT: number, nextAhuData?: AhuTransactionData) => {
     const nextLastSpt = Math.max(2015, nextT - 1);
     onChangeProject((prev) => {
       const clampedTargetYear = Math.min(nextLastSpt, prev.stage1.targetTranscriptYear ?? nextLastSpt);
       return {
         ...prev,
+        ...(nextAhuData ? { ahuData: nextAhuData } : {}),
         metadata: {
           ...prev.metadata,
           valuationYear: nextT,
@@ -656,17 +669,12 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header Row */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="text-xs font-medium text-slate-500">
-            Tahap Pra-Penilaian &middot; Registrasi Subjek, Objek &amp; Sinkronisasi KLU DJP
-          </div>
-          <h1 className="text-xl font-semibold text-slate-900 mt-1">Identitas Wajib Pajak</h1>
+          <h1 className="text-xl font-semibold text-slate-900">Identitas Wajib Pajak</h1>
           <p className="text-sm text-slate-600 mt-1 max-w-3xl">
-            Lengkapi identitas Wajib Pajak pengalih saham, identitas entitas objek pajak, periode
-            Tahun Penilaian (T) &amp; SPT Terakhir (T-1), serta kode KLU DJP untuk sinkronisasi
-            otomatis sektor SEKI Bank Indonesia dan Damodaran sebelum memulai 6 tahap penilaian.
+            Lengkapi identitas pengalih, entitas objek, tahun penilaian (T / T-1), dan KLU DJP
+            untuk sinkronisasi otomatis SEKI dan Damodaran.
           </p>
         </div>
 
@@ -676,11 +684,9 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
           className="px-4 py-2 text-sm font-medium text-white bg-blue-700 hover:bg-blue-800 rounded-md inline-flex items-center gap-2 whitespace-nowrap shrink-0"
         >
           Lanjut ke Tahap 1: Lampiran 8A
-          <ArrowRight className="w-4 h-4" />
         </button>
       </div>
 
-      {/* Sub-Navigation Tabs: Identitas Wajib Pajak & Objek vs Data AHU */}
       <div className="border-b border-slate-200 flex flex-wrap items-center gap-1">
         <button
           type="button"
@@ -733,6 +739,7 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
             setSelectedAkta1DeedId(akta1Id);
             setSelectedAkta2DeedId(akta2Id);
           }}
+          onChangeValuationYear={handleValuationYearChange}
           onSyncIdentityFromAhu={handleSyncIdentityFromAhu}
         />
       ) : (
@@ -952,30 +959,27 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
         </section>
       </div>
 
-      {/* Section 2B: Dasar Penilaian PMK Nomor 79 Tahun 2023 Pasal 5 */}
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
           <div className="flex items-center gap-2">
             <Scale className="w-4 h-4 text-blue-700 shrink-0" />
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
-                Dasar Penilaian Perpajakan &mdash; PMK Nomor 79 Tahun 2023 Pasal 5
+                Dasar Penilaian Perpajakan (PMK Nomor 79 Tahun 2023 Pasal 5)
               </h2>
               <p className="text-xs text-slate-500">
                 Pilih Jenis Nilai (Pasal 5 ayat (1)) dan Penggunaan Hasil Penilaian (Pasal 5 ayat
-                (2)); redaksi resmi terkunci otomatis dan diteruskan ke KKPn serta Bab I Draf
-                Laporan Tahap 6
+                (2)) untuk KKPn dan Bab I LPn.
               </p>
             </div>
           </div>
           <span className="text-xs text-slate-500 inline-flex items-center gap-1">
-            <Lock className="w-3.5 h-3.5 text-slate-400" />
+            <Lock className="w-3.5 h-3.5 text-slate-500" />
             Redaksi Resmi Read-Only
           </span>
         </div>
 
         <div className="grid grid-cols-1 lg:grid-cols-2 gap-5">
-          {/* Field 1: Jenis Nilai (Pasal 5 ayat (1) huruf a-r) */}
           <div className="space-y-2.5">
             <div>
               <label
@@ -1002,16 +1006,16 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
               aria-readonly="true"
               className="p-3.5 bg-slate-50 border border-slate-200 rounded-md space-y-1.5"
             >
-              <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-600">
+              <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-600">
                 <span>
                   Redaksi Resmi &middot; PMK 79/2023 Pasal 5 ayat (1) huruf ({selectedJenisNilai.code})
                 </span>
-                <span className="inline-flex items-center gap-1 text-slate-400">
+                <span className="inline-flex items-center gap-1 text-slate-500">
                   <Lock className="w-3 h-3" />
                   Terkunci
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 leading-relaxed">
+              <p className="text-xs text-slate-500 leading-relaxed">
                 {PMK79_PASAL_5_AYAT_1_LEAD}
               </p>
               <div className="text-xs text-slate-900 leading-relaxed font-normal select-text pt-0.5">
@@ -1023,7 +1027,6 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
             </div>
           </div>
 
-          {/* Field 2: Penggunaan Hasil Penilaian (Pasal 5 ayat (2) huruf a-i) */}
           <div className="space-y-2.5">
             <div>
               <label
@@ -1052,17 +1055,17 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
               aria-readonly="true"
               className="p-3.5 bg-slate-50 border border-slate-200 rounded-md space-y-1.5"
             >
-              <div className="flex items-center justify-between gap-2 text-[11px] font-medium text-slate-600">
+              <div className="flex items-center justify-between gap-2 text-xs font-medium text-slate-600">
                 <span>
                   Redaksi Resmi &middot; PMK 79/2023 Pasal 5 ayat (2) huruf (
                   {selectedPenggunaanHasil.code})
                 </span>
-                <span className="inline-flex items-center gap-1 text-slate-400">
+                <span className="inline-flex items-center gap-1 text-slate-500">
                   <Lock className="w-3 h-3" />
                   Terkunci
                 </span>
               </div>
-              <p className="text-[11px] text-slate-500 leading-relaxed">
+              <p className="text-xs text-slate-500 leading-relaxed">
                 {PMK79_PASAL_5_AYAT_2_LEAD}
               </p>
               <div className="text-xs text-slate-900 leading-relaxed font-normal select-text pt-0.5">
@@ -1076,7 +1079,6 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
         </div>
       </section>
 
-      {/* Section 2C: Informasi Struktur Saham & Dasar Perolehan */}
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
           <div className="flex items-center gap-2">
@@ -1086,9 +1088,8 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
                 Informasi Struktur Saham &amp; Dasar Perolehan
               </h2>
               <p className="text-xs text-slate-500">
-                Data lembar saham, porsi kepemilikan/pengalihan, dan nilai nominal/dasar perolehan
-                yang otomatis diteruskan ke Tahap 4 (Nilai per Saham &amp; Porsi Dialihkan) serta
-                Tahap 5 (Capital Gain &amp; PPh)
+                Jumlah saham beredar, porsi dialihkan, dan dasar perolehan yang tersinkron ke Tahap
+                4 dan Tahap 5.
               </p>
             </div>
           </div>
@@ -1107,15 +1108,13 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
           )}
         </div>
 
-        {/* 3 Primary Share Structure Inputs */}
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4 text-xs">
-          {/* 1. Jumlah Saham Beredar */}
           <div className="p-4 bg-slate-50/70 border border-slate-200 rounded-md space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="shares-total" className="font-semibold text-slate-800">
                 1. Jumlah Saham Beredar
               </label>
-              <span className="text-[11px] text-slate-500">100% Saham</span>
+              <span className="text-xs text-slate-500">100% Saham</span>
             </div>
             <div className="relative">
               <input
@@ -1127,11 +1126,11 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
                 placeholder="Contoh: 100.000"
                 className="w-full h-10 pl-3 pr-11 text-sm num font-semibold bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 pointer-events-none">
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500 pointer-events-none">
                 Lbr
               </span>
             </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-500">
+            <div className="flex items-center justify-between text-xs text-slate-500">
               <span>Terbilang:</span>
               <span className="num font-medium text-slate-700">
                 {formatShareCountWords(totalShares)}
@@ -1139,7 +1138,6 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
             </div>
           </div>
 
-          {/* 2. Jumlah Saham Dimiliki / Dialihkan */}
           <div className="p-4 bg-slate-50/70 border border-slate-200 rounded-md space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="shares-transferred" className="font-semibold text-slate-800">
@@ -1167,11 +1165,11 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
                     : 'border-slate-300 focus:ring-blue-600'
                 }`}
               />
-              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-[11px] text-slate-400 pointer-events-none">
+              <span className="absolute right-3 top-1/2 -translate-y-1/2 text-xs text-slate-500 pointer-events-none">
                 Lbr
               </span>
             </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-500">
+            <div className="flex items-center justify-between text-xs text-slate-500">
               <span>Terbilang:</span>
               <span className="num font-medium text-slate-700">
                 {formatShareCountWords(ownedShares)}
@@ -1179,13 +1177,12 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
             </div>
           </div>
 
-          {/* 3. Nilai Nominal per Lembar */}
           <div className="p-4 bg-slate-50/70 border border-slate-200 rounded-md space-y-2">
             <div className="flex items-center justify-between gap-2">
               <label htmlFor="par-value-per-share" className="font-semibold text-slate-800">
                 3. Nilai Nominal per Lembar
               </label>
-              <span className="text-[11px] text-slate-500">Par Value</span>
+              <span className="text-xs text-slate-500">Par Value</span>
             </div>
             <div className="relative">
               <span className="absolute left-3 top-1/2 -translate-y-1/2 text-xs font-medium text-slate-500 pointer-events-none">
@@ -1201,7 +1198,7 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
                 className="w-full h-10 pl-9 pr-3 text-sm num font-semibold bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
               />
             </div>
-            <div className="flex items-center justify-between text-[11px] text-slate-500">
+            <div className="flex items-center justify-between text-xs text-slate-500">
               <span>Nominal/lembar:</span>
               <span className="num font-medium text-slate-700">{formatIdr(parValue)}</span>
             </div>
@@ -1223,16 +1220,15 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
           </div>
         )}
 
-        {/* Dasar Perolehan Saham (Basis untuk Tahap 5 Capital Gain & PPh) */}
         <div className="p-4 bg-slate-50/70 border border-slate-200 rounded-md space-y-3">
           <div className="flex flex-wrap items-center justify-between gap-2">
             <div>
               <div className="text-xs font-semibold text-slate-900">
                 Basis Harga / Dasar Perolehan Saham (untuk Analisis Capital Gain &amp; PPh Tahap 5)
               </div>
-              <p className="text-[11px] text-slate-500 mt-0.5">
+              <p className="text-xs text-slate-500 mt-0.5">
                 Pilih dasar nilai perolehan per lembar sesuai riwayat kepemilikan Wajib Pajak (dapat
-                disesuaikan kembali secara manual di Tahap 5)
+                disesuaikan di Tahap 5).
               </p>
             </div>
             <div className="text-xs font-semibold text-slate-900 num">
@@ -1252,7 +1248,7 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
                 }`}
               >
                 <div className="font-semibold">Nilai Nominal (Par Value)</div>
-                <div className="num text-[11px] text-slate-600 mt-0.5">{formatIdr(parValue)}/lbr</div>
+                <div className="num text-xs text-slate-600 mt-0.5">{formatIdr(parValue)}/lbr</div>
               </button>
 
               <button
@@ -1265,7 +1261,7 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
                 }`}
               >
                 <div className="font-semibold">Nilai Buku Ekuitas T-1</div>
-                <div className="num text-[11px] text-slate-600 mt-0.5">
+                <div className="num text-xs text-slate-600 mt-0.5">
                   {equityBookValuePerShare > 0
                     ? `${formatIdr(equityBookValuePerShare)}/lbr`
                     : 'Muat 8A T-1 dahulu'}
@@ -1282,14 +1278,14 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
                 }`}
               >
                 <div className="font-semibold">Harga Perolehan Khusus</div>
-                <div className="text-[11px] text-slate-600 mt-0.5">Sesuai akta / historis beli</div>
+                <div className="text-xs text-slate-600 mt-0.5">Sesuai akta / historis beli</div>
               </button>
             </div>
 
             <div className="lg:col-span-4">
               <label
                 htmlFor="acquisition-cost-per-share"
-                className="block text-[11px] font-medium text-slate-700 mb-1"
+                className="block text-xs font-medium text-slate-700 mb-1"
               >
                 {meta.acquisitionCostBasis === 'custom'
                   ? 'Input Harga Perolehan per Lembar (Rp)'
@@ -1322,10 +1318,9 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
           </div>
         </div>
 
-        {/* Derived Summary Strip */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-3 pt-1">
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-            <div className="text-[11px] text-slate-500">Porsi Saham Dimiliki / Dialihkan</div>
+            <div className="text-xs text-slate-500">Porsi Saham Dimiliki / Dialihkan</div>
             <div
               className={`num text-base font-semibold mt-0.5 ${
                 sharesExceedTotal ? 'text-red-700' : 'text-blue-700'
@@ -1333,7 +1328,7 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
             >
               {ownershipPct.toFixed(2)}%
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">
+            <div className="text-xs text-slate-500 mt-0.5">
               <span className="num">{formatNumber(ownedShares)}</span> /{' '}
               <span className="num">{formatNumber(totalShares)}</span> lbr &middot;{' '}
               {ownershipPct > 50 ? 'Mayoritas' : ownershipPct === 50 ? 'Setara 50%' : 'Minoritas'}
@@ -1341,11 +1336,11 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
           </div>
 
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-            <div className="text-[11px] text-slate-500">Total Modal Disetor (Paid-up)</div>
+            <div className="text-xs text-slate-500">Total Modal Disetor (Paid-up)</div>
             <div className="num text-base font-semibold text-slate-900 mt-0.5">
               {formatIdr(totalPaidUpCapital, true)}
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5 num truncate">
+            <div className="text-xs text-slate-500 mt-0.5 num truncate">
               {modalSahamNeracaTMinus1 > 0
                 ? `Neraca 8A: ${formatIdr(modalSahamNeracaTMinus1, true)}`
                 : formatIdr(totalPaidUpCapital)}
@@ -1353,21 +1348,21 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
           </div>
 
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-            <div className="text-[11px] text-slate-500">Nilai Nominal Porsi Dialihkan</div>
+            <div className="text-xs text-slate-500">Nilai Nominal Porsi Dialihkan</div>
             <div className="num text-base font-semibold text-slate-900 mt-0.5">
               {formatIdr(transferredParValue, true)}
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5 num truncate">
+            <div className="text-xs text-slate-500 mt-0.5 num truncate">
               {formatIdr(transferredParValue)}
             </div>
           </div>
 
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-            <div className="text-[11px] text-slate-500">Total Dasar Perolehan (Tahap 5)</div>
+            <div className="text-xs text-slate-500">Total Dasar Perolehan (Tahap 5)</div>
             <div className="num text-base font-semibold text-slate-900 mt-0.5">
               {formatIdr(totalAcquisitionCostTransferred, true)}
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5 truncate">
+            <div className="text-xs text-slate-500 mt-0.5 truncate">
               {meta.acquisitionCostBasis === 'equity_book_value'
                 ? 'Basis Nilai Buku Ekuitas T-1'
                 : meta.acquisitionCostBasis === 'custom'
@@ -1378,7 +1373,6 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
         </div>
       </section>
 
-      {/* Section 3: Tahun Penilaian (T) & Tahun SPT Terakhir (T-1) */}
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
         <div className="flex items-center gap-2 pb-3 border-b border-slate-200">
           <Calendar className="w-4 h-4 text-blue-700 shrink-0" />
@@ -1387,8 +1381,8 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
               Tahun Penilaian (T) &amp; Tahun SPT Terakhir yang Digunakan (T-1)
             </h2>
             <p className="text-xs text-slate-500">
-              Menetapkan Tahun Penilaian (T) sebagai awal proyeksi dan Basis T-1 (SPT Terakhir)
-              sebagai batas atas input Lampiran 8A serta acuan seluruh data makro SEKI &amp; Damodaran
+              Menentukan tahun awal proyeksi (T) serta batas atas data historis 8A, SEKI, dan
+              Damodaran (T-1).
             </p>
           </div>
         </div>
@@ -1403,7 +1397,7 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
               onChange={(e) => handleValuationYearChange(Number(e.target.value))}
               className="w-full h-10 px-3 text-sm num font-semibold bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
             >
-              {VALUATION_YEAR_OPTIONS.map((yr) => (
+              {valuationYearOptions.map((yr) => (
                 <option key={yr} value={yr}>
                   {yr}
                 </option>
@@ -1478,7 +1472,6 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
         </div>
       </section>
 
-      {/* Section 4: KLU DJP & Rekomendasi Sinkronisasi SEKI + Damodaran */}
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
           <div className="flex items-center gap-2">
@@ -1488,21 +1481,20 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
                 Kode KLU DJP &amp; Sinkronisasi Otomatis SEKI + Damodaran
               </h2>
               <p className="text-xs text-slate-500">
-                Basis data KLU 5-digit DJP ({totalKluCount} entri) otomatis merekomendasikan sektor
-                SEKI Bank Indonesia (Tabel VII.1/VII.2) dan sektor Damodaran, dengan opsi override manual
+                KLU 5-digit DJP ({totalKluCount} entri) memetakan sektor SEKI Bank Indonesia dan
+                Damodaran dengan opsi override manual.
               </p>
             </div>
           </div>
         </div>
 
-        {/* KLU Search & Resolution */}
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
           <div className="lg:col-span-5 relative">
             <label className="block text-xs font-medium text-slate-700 mb-1">
               Kode KLU 5 Digit atau Cari Nama Lapangan Usaha
             </label>
             <div className="relative">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
                 type="text"
                 value={kluInput}
@@ -1554,7 +1546,7 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
             <div className="min-h-10 px-3 py-2 bg-slate-50 border border-slate-200 rounded-md flex items-center justify-between gap-3">
               <div className="min-w-0">
                 <div className="text-sm font-medium text-slate-900 truncate">
-                  <span className="num text-blue-700 mr-2">{meta.kluCode || '—'}</span>
+                  <span className="num text-blue-700 mr-2">{meta.kluCode || '-'}</span>
                   {kluRecommendation?.description || meta.kluDescription || 'Belum teridentifikasi'}
                 </div>
                 {kluRecommendation && (
@@ -1601,7 +1593,7 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
             >
               {SEKI_SELECTABLE_SECTORS.map((sec) => (
                 <option key={sec.no} value={sec.no}>
-                  [{sec.no}] {sec.level === 2 ? '— ' : sec.level === 1 ? '· ' : ''}
+                  [{sec.no}] {sec.level === 2 ? '- ' : sec.level === 1 ? '· ' : ''}
                   {sec.nameId}
                 </option>
               ))}
@@ -1662,7 +1654,7 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
                 <>
                   Sample global:{' '}
                   <span className="num font-medium text-slate-900">
-                    {benchmark.damodaranBeta?.firms ?? '—'}
+                    {benchmark.damodaranBeta?.firms ?? '-'}
                   </span>{' '}
                   perusahaan (Basis T-1:{' '}
                   <span className="num">{benchmark.damodaranBeta?.year ?? benchmark.macroReferenceYear}</span>)
@@ -1672,80 +1664,77 @@ export const TaxpayerIdentityView: React.FC<TaxpayerIdentityViewProps> = ({
           </div>
         </div>
 
-        {/* Live Reference Snapshot strictly using Basis T-1 for Valuation Year T */}
         <div className="pt-4 border-t border-slate-200">
           <div className="mb-3">
             <div className="text-xs font-semibold text-slate-800">
-              Pratinjau Parameter Referensi Otomatis &mdash; Basis T-1 (
+              Pratinjau Parameter Referensi Otomatis: Basis T-1 (
               <span className="num text-blue-700">{benchmark.macroReferenceYear}</span>) untuk Tahun
               Penilaian T (<span className="num text-slate-900">{benchmark.valuationYear}</span>)
             </div>
             <p className="text-xs text-slate-500 mt-0.5">
-              Seluruh rujukan makroekonomi (SEKI, SBN 10Y/Rf, suku bunga kredit) dan Damodaran (ERP,
-              Beta) menggunakan realisasi penuh tahun{' '}
+              Parameter makro (SEKI, SBN 10Y/Rf, suku bunga kredit) dan Damodaran menggunakan
+              realisasi penuh tahun{' '}
               <span className="num font-medium text-slate-700">{benchmark.macroReferenceYear}</span>{' '}
-              (T-1) karena Tahun Penilaian{' '}
-              <span className="num font-medium text-slate-700">{benchmark.valuationYear}</span> (T)
-              masih berjalan.
+              (T-1).
             </p>
           </div>
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-              <div className="text-[11px] text-slate-500">
+              <div className="text-xs text-slate-500">
                 PDB Sektor SEKI VII.2 (<span className="num">{benchmark.macroReferenceYear}</span>)
               </div>
               <div className="num text-sm font-semibold text-blue-700 mt-0.5">
                 {formatPct(benchmark.valuationMacro.sectorGrowthPct)}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-xs text-slate-500 mt-0.5">
                 Nasional: <span className="num">{formatPct(benchmark.valuationMacro.gdpGrowthNationalPct)}</span>
               </div>
             </div>
 
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-              <div className="text-[11px] text-slate-500">
+              <div className="text-xs text-slate-500">
                 Unlevered Beta (<span className="num">{benchmark.damodaranBeta?.year ?? benchmark.macroReferenceYear}</span>)
               </div>
               <div className="num text-sm font-semibold text-slate-900 mt-0.5">
                 {(benchmark.damodaranBeta?.unleveredBetaCash ?? benchmark.klu.unleveredBeta).toFixed(2)}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
-                Raw Beta: <span className="num">{benchmark.damodaranBeta?.beta.toFixed(2) ?? '—'}</span>
+              <div className="text-xs text-slate-500 mt-0.5">
+                Raw Beta: <span className="num">{benchmark.damodaranBeta?.beta.toFixed(2) ?? '-'}</span>
               </div>
             </div>
 
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-              <div className="text-[11px] text-slate-500">
+              <div className="text-xs text-slate-500">
                 Yield SBN 10Y / Rf (<span className="num">{benchmark.macroReferenceYear}</span>)
               </div>
               <div className="num text-sm font-semibold text-slate-900 mt-0.5">
                 {formatPct(benchmark.valuationMacro.govtBond10YPct)}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-xs text-slate-500 mt-0.5">
                 BI Rate: <span className="num">{formatPct(benchmark.valuationMacro.biRatePct)}</span>
               </div>
             </div>
 
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-              <div className="text-[11px] text-slate-500">
+              <div className="text-xs text-slate-500">
                 Indonesia ERP (<span className="num">{benchmark.macroReferenceYear}</span>)
               </div>
               <div className="num text-sm font-semibold text-slate-900 mt-0.5">
                 {formatPct(benchmark.damodaranErpRatingPct)}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-xs text-slate-500 mt-0.5">
                 CDS: <span className="num">{formatPct(benchmark.damodaranErpCdsPct)}</span>
               </div>
             </div>
 
             <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-              <div className="text-[11px] text-slate-500">
+              <div className="text-xs text-slate-500">
                 Kredit Investasi I.26 (<span className="num">{benchmark.macroReferenceYear}</span>)
               </div>
               <div className="num text-sm font-semibold text-slate-900 mt-0.5">
                 {formatPct(benchmark.sekiLendingRateKiPct)}
               </div>
-              <div className="text-[11px] text-slate-500 mt-0.5">
+              <div className="text-xs text-slate-500 mt-0.5">
                 KMK: <span className="num">{formatPct(benchmark.sekiLendingRateKmkPct)}</span>
               </div>
             </div>

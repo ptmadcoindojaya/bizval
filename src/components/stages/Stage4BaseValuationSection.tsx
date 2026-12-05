@@ -1,6 +1,5 @@
 import React, { useState } from 'react';
 import {
-  ArrowRight,
   BookOpen,
   Calculator,
   Check,
@@ -92,7 +91,7 @@ const SyncedSlider: React.FC<SyncedSliderProps> = ({
             }}
             className="w-20 h-7 px-2 text-xs num font-semibold text-right border border-slate-300 rounded bg-white focus:outline-none focus:ring-2 focus:ring-blue-600"
           />
-          {unit && <span className="text-[11px] text-slate-500 min-w-[20px]">{unit}</span>}
+          {unit && <span className="text-xs text-slate-500 min-w-[20px]">{unit}</span>}
         </div>
       </div>
       <input
@@ -108,7 +107,7 @@ const SyncedSlider: React.FC<SyncedSliderProps> = ({
         className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-700"
       />
       {(helperLeft || helperRight) && (
-        <div className="flex items-center justify-between text-[11px] text-slate-500">
+        <div className="flex items-center justify-between text-xs text-slate-500">
           <span>{helperLeft}</span>
           <span className="num">{helperRight}</span>
         </div>
@@ -282,11 +281,11 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
             <div className="flex items-center gap-2">
-              <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-700">
+              <span className="text-xs font-semibold text-blue-700">
                 Bagian 4A · Indikasi Nilai Dasar (100% Ekuitas Pra-Diskon)
               </span>
               {isPassiveZeroSales && (
-                <span className="text-[11px] font-medium px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
+                <span className="text-xs font-medium px-2 py-0.5 rounded bg-amber-50 text-amber-800 border border-amber-200">
                   Entitas Pasif (Penjualan T-1 = Rp 0) · Disarankan NTAV
                 </span>
               )}
@@ -386,12 +385,12 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-xs font-semibold text-slate-900">{opt.title}</span>
                   {active && (
-                    <span className="text-[10px] font-semibold uppercase tracking-wide text-blue-700">
+                    <span className="text-xs font-semibold text-blue-700">
                       Aktif ke 4B
                     </span>
                   )}
                 </div>
-                <p className="text-[11px] text-slate-500 mt-0.5">{opt.desc}</p>
+                <p className="text-xs text-slate-500 mt-0.5">{opt.desc}</p>
                 <p className="text-sm font-bold text-slate-900 num whitespace-nowrap mt-2">
                   {formatIdr(opt.value)}
                 </p>
@@ -474,9 +473,9 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
           <div className="flex items-center gap-2">
             <Sliders className="w-4 h-4 text-slate-600" />
             <span className="text-sm font-semibold text-slate-900">
-              Kalibrasi Parameter Biaya Modal (WACC/CAPM) &amp; Nilai Terminal — Basis T-1 ({dcfModel.baseYear})
+              Kalibrasi Parameter Biaya Modal (WACC/CAPM) &amp; Nilai Terminal (Basis T-1: {dcfModel.baseYear})
             </span>
-            <span className="text-[11px] text-slate-500">
+            <span className="text-xs text-slate-500">
               {isSyncedFromStage2
                 ? '(Tersinkron otomatis dari Tahap 2)'
                 : '(Override manual aktif)'}
@@ -512,7 +511,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-x-6 gap-y-4">
               <SyncedSlider
-                label="Risk-Free Rate (Rf — SBN 10Y)"
+                label="Risk-Free Rate (Rf, SBN 10Y)"
                 value={effectiveInputs.riskFreeRatePct}
                 onChange={(v) => updateStage4Input('riskFreeRatePct', v)}
                 min={3}
@@ -610,7 +609,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
                     Exit EV/EBITDA
                   </button>
                 </div>
-                <p className="text-[11px] text-slate-500">
+                <p className="text-xs text-slate-500">
                   PDB T-1: {macroBenchmark.valuationMacro.gdpGrowthNationalPct.toFixed(2)}% · Inflasi:{' '}
                   {macroBenchmark.valuationMacro.inflationPct.toFixed(2)}%
                 </p>
@@ -670,7 +669,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
             <div>
               <h4 className="text-sm font-semibold text-slate-900 flex items-center gap-2">
                 <Scale className="w-4 h-4 text-slate-600" />
-                Pendekatan Aset — Net Tangible Asset Value (NTAV Basis T-1: {ntavDetails.t0Year})
+                Pendekatan Aset: Net Tangible Asset Value (NTAV Basis T-1: {ntavDetails.t0Year})
               </h4>
               <p className="text-xs text-slate-500 mt-0.5">
                 Rumus: NTAV = (Total Aset Berwujud T-1 ± Penyesuaian Wajar) − (Total Liabilitas T-1 ± Penyesuaian Wajar).
@@ -707,7 +706,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
                 </div>
               </div>
               <div className="pt-2 border-t border-slate-200">
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
                   Penyesuaian Nilai Wajar Aset (+/- Rp)
                 </label>
                 <FormattedNumberInput
@@ -741,7 +740,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
                 </div>
               </div>
               <div className="pt-2 border-t border-slate-200">
-                <label className="block text-[11px] font-medium text-slate-600 mb-1">
+                <label className="block text-xs font-medium text-slate-600 mb-1">
                   Penyesuaian Liabilitas / Kontinjensi (+/- Rp)
                 </label>
                 <FormattedNumberInput
@@ -766,7 +765,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
                 <div className="text-lg font-bold text-blue-900 num whitespace-nowrap mt-1">
                   {formatIdr(ntavDetails.navFairEquity100Pct)}
                 </div>
-                <p className="text-[11px] text-slate-600 mt-1">
+                <p className="text-xs text-slate-600 mt-1">
                   Aset Wajar {formatIdr(ntavDetails.adjustedTotalAssets)} − Liabilitas Wajar{' '}
                   {formatIdr(ntavDetails.adjustedTotalLiabilities)}
                 </p>
@@ -899,7 +898,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
         <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-2">
           <div>
             <h4 className="text-sm font-semibold text-slate-900">
-              Proyeksi Arus Kas Bebas 5 Tahun (FCFF &amp; FCFE) — {dcfModel.scenarioName}
+              Proyeksi Arus Kas Bebas 5 Tahun (FCFF &amp; FCFE): {dcfModel.scenarioName}
             </h4>
             <p className="text-xs text-slate-500">
               Seluruh angka {unitHeaderNote} · NOPAT = EAT + Beban Bunga × (1 − t) · Diskonto akhir tahun (t = 1..5).
@@ -971,7 +970,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
               <tr>
                 <td className="py-2 px-4 text-slate-600">(−) Belanja Modal (CapEx)</td>
                 {dcfModel.cashFlowYears.map((cf) => (
-                  <td key={cf.yearNumber} className="py-2 px-3 text-right num text-rose-700">
+                  <td key={cf.yearNumber} className="py-2 px-3 text-right num text-red-700">
                     ({formatScaled(cf.capex, displayUnit)})
                   </td>
                 ))}
@@ -982,7 +981,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
                   <td
                     key={cf.yearNumber}
                     className={`py-2 px-3 text-right num ${
-                      cf.deltaNWC >= 0 ? 'text-rose-700' : 'text-emerald-700'
+                      cf.deltaNWC >= 0 ? 'text-red-700' : 'text-emerald-700'
                     }`}
                     title={cf.nwcWarningMessage}
                   >
@@ -1078,7 +1077,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
             <button
               type="button"
               onClick={() => setShowTerminalAudit((v) => !v)}
-              className="inline-flex items-center gap-1 text-[11px] font-medium text-blue-700 hover:underline"
+              className="inline-flex items-center gap-1 text-xs font-medium text-blue-700 hover:underline"
             >
               <Info className="w-3.5 h-3.5" />
               {showTerminalAudit ? 'Tutup Formula TV' : 'Audit Formula TV'}
@@ -1086,7 +1085,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
           </div>
 
           {showTerminalAudit && (
-            <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-[11px] text-slate-700 space-y-1">
+            <div className="p-3 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-700 space-y-1">
               <div className="font-semibold text-slate-900">
                 Rincian Nilai Terminal ({dcfModel.terminalValueConfig.method === 'gordon' ? 'Gordon Growth' : 'Exit Multiple'})
               </div>
@@ -1157,7 +1156,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
                 </div>
                 <div className="py-2 flex justify-between gap-2">
                   <span className="text-slate-600">(−) Utang Berbunga (T-1)</span>
-                  <span className="num text-rose-700 whitespace-nowrap">
+                  <span className="num text-red-700 whitespace-nowrap">
                     ({formatRpScaled(activeDcfSummary.totalInterestBearingDebt, displayUnit)})
                   </span>
                 </div>
@@ -1193,7 +1192,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
           </div>
 
           {activeDcfSummary.terminalValuePctOfTotal > 85 && (
-            <div className="p-2.5 rounded bg-amber-50 border border-amber-200 text-[11px] text-amber-800 flex items-start gap-2">
+            <div className="p-2.5 rounded bg-amber-50 border border-amber-200 text-xs text-amber-800 flex items-start gap-2">
               <AlertTriangle className="w-4 h-4 shrink-0 mt-0.5" />
               <span>
                 PV Nilai Terminal mendominasi {activeDcfSummary.terminalValuePctOfTotal.toFixed(1)}%
@@ -1258,7 +1257,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
                         <div>{formatScaled(cell.indicativeEquityValue, displayUnit)}</div>
                         <div
                           className={`text-[10px] ${
-                            cell.isBaseCase ? 'text-blue-100' : 'text-slate-400'
+                            cell.isBaseCase ? 'text-blue-100' : 'text-slate-500'
                           }`}
                         >
                           {formatIdr(cell.valuePerShare)}/lbr
@@ -1362,7 +1361,6 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
           className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md bg-blue-700 hover:bg-blue-800 text-white transition-colors"
         >
           Lanjut ke Bagian 4B: Penyesuaian DLOC &amp; DLOM
-          <ArrowRight className="w-4 h-4" />
         </button>
       </div>
     </div>

@@ -162,21 +162,15 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header Row */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="text-xs font-medium text-slate-500">
-            Tahap 2 dari 6 &middot; Basis T-1 ({benchmark.macroReferenceYear}) untuk Tahun Penilaian T (
-            {benchmark.valuationYear})
-          </div>
-          <h1 className="text-xl font-semibold text-slate-900 mt-1">
+          <h1 className="text-xl font-semibold text-slate-900">
             Analisis Makroekonomi, SEKI, Damodaran &amp; Biaya Modal (Basis T-1)
           </h1>
           <p className="text-sm text-slate-600 mt-1 max-w-3xl">
-            Pemetaan indikator makro Indonesia (SEKI BI VII.2 &amp; I.26, SBN 10Y) dan Damodaran pada
-            realisasi penuh <span className="num font-medium text-slate-800">{benchmark.macroReferenceYear}</span>{' '}
-            (T-1), dilengkapi kalkulasi deterministik Beta Objek (Hamada), Cost of Equity (Ke), Cost of
-            Debt (Kd), WACC, serta perbandingan objek terhadap acuan eksternal.
+            Pemetaan indikator makro (SEKI BI VII.2 &amp; I.26, SBN 10Y) dan Damodaran basis T-1 (
+            <span className="num font-medium text-slate-800">{benchmark.macroReferenceYear}</span>),
+            serta kalkulasi Beta Objek (Hamada), Ke, Kd, dan WACC.
           </p>
         </div>
 
@@ -260,18 +254,15 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
             <div className="flex items-center gap-2">
               <Globe className="w-4 h-4 text-blue-700" />
               <h2 className="text-sm font-semibold text-slate-900">
-                Profil KLU &amp; Sinkronisasi Sektor &mdash; Basis T-1 (
-                <span className="num text-blue-700">{benchmark.macroReferenceYear}</span>) untuk Tahun
-                Penilaian T (<span className="num">{benchmark.valuationYear}</span>)
+                Profil KLU &amp; Sinkronisasi Sektor (Basis T-1:{' '}
+                <span className="num text-blue-700">{benchmark.macroReferenceYear}</span>, Tahun
+                Penilaian T: <span className="num">{benchmark.valuationYear}</span>)
               </h2>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Seluruh rujukan makro SEKI (PDB, Inflasi, Kurs, BI Rate, Kredit I.26, SBN 10Y/Rf) dan
-              Damodaran (ERP &amp; Beta) mengacu pada tahun penuh T-1 (
-              <span className="num font-medium text-slate-700">{benchmark.macroReferenceYear}</span>
-              ) karena Tahun Penilaian T (
-              <span className="num font-medium text-slate-700">{benchmark.valuationYear}</span>) masih
-              berjalan.
+              Rujukan makro SEKI dan Damodaran menggunakan realisasi penuh tahun{' '}
+              <span className="num font-medium text-slate-700">{benchmark.macroReferenceYear}</span>{' '}
+              (T-1).
             </p>
           </div>
 
@@ -287,7 +278,7 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
 
         <div className="grid grid-cols-1 md:grid-cols-12 gap-4 items-end">
           <div className="md:col-span-4 p-3 bg-slate-50 border border-slate-200 rounded-md">
-            <div className="text-[11px] text-slate-500">Kode KLU DJP</div>
+            <div className="text-xs text-slate-500">Kode KLU DJP</div>
             <div className="text-xs font-semibold text-slate-900 mt-0.5">
               <span className="num text-blue-700 mr-1.5">{klu.code}</span>
               {klu.name}
@@ -295,7 +286,7 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
           </div>
 
           <div className="md:col-span-3 p-3 bg-slate-50 border border-slate-200 rounded-md">
-            <div className="text-[11px] text-slate-500">
+            <div className="text-xs text-slate-500">
               SEKI Tabel VII.1/VII.2 {meta.sekiSectorOverride ? '(Manual)' : '(Auto)'}
             </div>
             <div className="text-xs font-semibold text-slate-900 mt-0.5 truncate" title={benchmark.sekiSectorName}>
@@ -305,7 +296,7 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
           </div>
 
           <div className="md:col-span-3 p-3 bg-slate-50 border border-slate-200 rounded-md">
-            <div className="text-[11px] text-slate-500">
+            <div className="text-xs text-slate-500">
               Sektor Damodaran {meta.damodaranSectorOverride ? '(Manual)' : '(Auto)'}
             </div>
             <div className="text-xs font-semibold text-slate-900 mt-0.5 truncate" title={benchmark.damodaranSector}>
@@ -314,7 +305,7 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
           </div>
 
           <div className="md:col-span-2">
-            <label className="block text-[11px] font-medium text-slate-600 mb-1">
+            <label className="block text-xs font-medium text-slate-600 mb-1">
               Override Pertumbuhan Sektor (%)
             </label>
             <input
@@ -400,7 +391,7 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
             <div className="flex items-center gap-2">
               <Calculator className="w-4 h-4 text-blue-700 shrink-0" />
               <h2 className="text-sm font-semibold text-slate-900">
-                Perhitungan Deterministik Beta Objek (Hamada), Ke, Kd &amp; WACC &mdash; Basis T-1 (
+                Perhitungan Deterministik Beta Objek (Hamada), Ke, Kd &amp; WACC (Basis T-1:{' '}
                 <span className="num">{costOfCapital.referenceYear}</span>)
               </h2>
             </div>
@@ -408,7 +399,7 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
               Dihitung dari struktur utang/ekuitas Lampiran 8A{' '}
               {costOfCapital.hasHistoricalTMinus1Data
                 ? `tahun ${costOfCapital.historicalBaseYearUsed}`
-                : '(menunggu input Tahap 1 — menggunakan bobot target sementara)'}{' '}
+                : '(menunggu input Tahap 1, menggunakan bobot target sementara)'}{' '}
               dan data rujukan T-1, dengan opsi override manual penilai.
             </p>
           </div>
@@ -455,7 +446,7 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
           </div>
 
           <div className="p-4 bg-slate-50 border border-slate-200 rounded-md">
-            <div className="text-xs text-slate-500">Cost of Equity (Ke — CAPM)</div>
+            <div className="text-xs text-slate-500">Cost of Equity (Ke, CAPM)</div>
             <div className="num text-xl font-semibold text-blue-700 mt-1">
               {formatPct(costOfCapital.costOfEquityPct)}
             </div>
@@ -511,7 +502,7 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
                 </>
               ) : (
                 <span className="text-amber-700">
-                  Data Neraca 8A T-1 belum diinput di Tahap 1 — menggunakan struktur modal manual/target.
+                  Data Neraca 8A T-1 belum diinput di Tahap 1; menggunakan struktur modal manual/target.
                 </span>
               )}
             </div>
@@ -574,7 +565,7 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
                   debtWeightOverridePct: Number(e.target.value),
                 })
               }
-              className="w-full h-9 px-2.5 num bg-white disabled:bg-slate-100 disabled:text-slate-500 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
+              className="w-full h-9 px-2.5 num bg-white disabled:bg-slate-100 disabled:text-slate-600 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600"
             />
           </div>
 
@@ -599,7 +590,7 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
 
           <div>
             <label className="block font-medium text-slate-700 mb-1">
-              Override Beta Levered (βL) &mdash; opsional
+              Override Beta Levered (βL, opsional)
             </label>
             <input
               type="number"
@@ -704,7 +695,7 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
             <label className="block font-medium text-slate-700 mb-1">
               {cfg.kdSource === 'manual'
                 ? 'Manual Kd Pre-Tax (%)'
-                : 'Override Rf SBN 10Y (%) — opsional'}
+                : 'Override Rf SBN 10Y (%, opsional)'}
             </label>
             {cfg.kdSource === 'manual' ? (
               <input
@@ -751,8 +742,8 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
               </h2>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Komparasi langsung Beta objek, biaya modal (Ke/Kd/WACC), pertumbuhan, dan margin historis
-              terhadap Damodaran, SBN 10Y, suku bunga SEKI I.26, PDB Nasional, dan PDB Sektor SEKI VII.2.
+              Komparasi Beta objek, biaya modal (Ke/Kd/WACC), pertumbuhan, dan margin terhadap
+              acuan eksternal T-1.
             </p>
           </div>
           <div className="text-xs text-slate-500">
@@ -916,13 +907,13 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
               >
                 {benchmark.growthOutperformancePct !== null
                   ? `${benchmark.growthOutperformancePct >= 0 ? '+' : ''}${formatPct(benchmark.growthOutperformancePct)}`
-                  : '—'}
+                  : '-'}
               </span>
             </div>
             <div className="py-2.5 flex items-center justify-between gap-2">
               <div>
                 <div className="text-slate-600">Gross Margin Rata-rata</div>
-                <div className="text-slate-400">
+                <div className="text-slate-500">
                   Rentang Sektor: {klu.typicalGrossMarginRange[0]}%–{klu.typicalGrossMarginRange[1]}%
                 </div>
               </div>
@@ -936,7 +927,7 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
             <div className="py-2.5 flex items-center justify-between gap-2">
               <div>
                 <div className="text-slate-600">EBITDA Margin Rata-rata</div>
-                <div className="text-slate-400">
+                <div className="text-slate-500">
                   Rentang Sektor: {klu.typicalEbitdaMarginRange[0]}%–{klu.typicalEbitdaMarginRange[1]}%
                 </div>
               </div>

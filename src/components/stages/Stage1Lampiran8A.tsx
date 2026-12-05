@@ -117,7 +117,7 @@ export const Stage1Lampiran8A: React.FC<Stage1Lampiran8AProps> = ({
   const lastSptYear = project.metadata.lastSptYear;
   const scaleMultiplier = getScaleMultiplier(project.stage1.unitScale);
 
-  // Direct clickable year buttons: 5-year historical window ending strictly at T-1 (lastSptYear) — NEVER T or T+1
+  // 5-year historical window ending strictly at T-1 (lastSptYear), never T or T+1
   const selectableYears = useMemo(
     () => [
       lastSptYear - 4,
@@ -361,26 +361,20 @@ export const Stage1Lampiran8A: React.FC<Stage1Lampiran8AProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header Row */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="text-xs font-medium text-slate-500">
-            Tahap 1 dari 6 &middot; Transkrip 2 Kolom Standar 8A-6 DJP
-          </div>
-          <h1 className="text-xl font-semibold text-slate-900 mt-1">
+          <h1 className="text-xl font-semibold text-slate-900">
             Input Lampiran 8A SPT Tahunan &amp; Pemeriksaan Historis
           </h1>
           <p className="text-sm text-slate-600 mt-1 max-w-3xl">
-            Pilih tombol tahun buku (maksimal sampai Tahun SPT Terakhir T-1 ={' '}
+            Pilih tahun buku (maksimal T-1 ={' '}
             <span className="num font-medium text-slate-800">{lastSptYear}</span> untuk Tahun
-            Penilaian T = <span className="num font-medium text-slate-800">{valuationYear}</span>,
-            tanpa opsi T+1), tempel Transkrip 2 Kolom Form 8A dari Excel, lalu sistem otomatis
-            mem-parsing, mengosongkan kolom input, dan menjaga agar tidak terjadi double input.
+            Penilaian T = <span className="num font-medium text-slate-800">{valuationYear}</span>),
+            lalu tempel Transkrip 2 Kolom Form 8A dari Excel.
           </p>
         </div>
       </div>
 
-      {/* Compact Identity Context Bar (Identity moved to dedicated menu) */}
       <div className="bg-white border border-slate-200 rounded-lg px-4 py-3 flex flex-wrap items-center justify-between gap-3 text-xs">
         <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-slate-600 min-w-0">
           <span className="font-semibold text-slate-900 truncate max-w-[260px]">
@@ -423,7 +417,7 @@ export const Stage1Lampiran8A: React.FC<Stage1Lampiran8AProps> = ({
             <FileSpreadsheet className="w-4 h-4 text-blue-700" />
             <div>
               <h2 className="text-sm font-semibold text-slate-900">
-                Input Transkrip 2 Kolom Excel — Form Lampiran 8A
+                Input Transkrip 2 Kolom Excel: Form Lampiran 8A
               </h2>
               <p className="text-xs text-slate-500">
                 Format standar 1 tahun per input (Aktiva di kiri, Pasiva di kanan, dilanjutkan II. Elemen Laba/Rugi)
@@ -495,7 +489,7 @@ export const Stage1Lampiran8A: React.FC<Stage1Lampiran8AProps> = ({
                     )}
                   </div>
                   <span
-                    className={`text-[11px] truncate ${
+                    className={`text-xs truncate ${
                       isSelected
                         ? 'text-slate-300'
                         : isFilled
@@ -533,7 +527,7 @@ export const Stage1Lampiran8A: React.FC<Stage1Lampiran8AProps> = ({
               <AlertTriangle className="w-4 h-4 text-red-700 shrink-0 mt-0.5" />
               <div className="space-y-1">
                 <div className="font-semibold">
-                  Peringatan Double Input — Data Tahun Buku{' '}
+                  Peringatan Double Input: Data Tahun Buku{' '}
                   <span className="num">{pendingOverwrite.year}</span> Sudah Ada
                 </div>
                 <p className="leading-relaxed">
@@ -939,8 +933,9 @@ export const Stage1Lampiran8A: React.FC<Stage1Lampiran8AProps> = ({
                             <button
                               type="button"
                               title={`Hapus tahun ${y.year}`}
+                              aria-label={`Hapus tahun ${y.year}`}
                               onClick={() => handleRemoveYear(y.year)}
-                              className="text-slate-400 hover:text-red-600"
+                              className="text-slate-500 hover:text-red-600"
                             >
                               <Trash2 className="w-3 h-3" />
                             </button>
@@ -961,11 +956,11 @@ export const Stage1Lampiran8A: React.FC<Stage1Lampiran8AProps> = ({
                           </tr>
                           {rows.map((acc) => (
                             <tr key={`${acc.category}-${acc.key}`} className="hover:bg-slate-50/70">
-                              <td className="py-2 px-3 num text-slate-400">{acc.noAkun}</td>
+                              <td className="py-2 px-3 num text-slate-500">{acc.noAkun}</td>
                               <td className="py-2 px-4 text-slate-800">
                                 {acc.uraian}
                                 {acc.isContra && (
-                                  <span className="ml-2 text-slate-400 font-normal">(Akun Kontra / Pengurang)</span>
+                                  <span className="ml-2 text-slate-500 font-normal">(Akun Kontra / Pengurang)</span>
                                 )}
                               </td>
                               {activeComputedNeraca.map((rec) => {
@@ -1073,7 +1068,7 @@ export const Stage1Lampiran8A: React.FC<Stage1Lampiran8AProps> = ({
                                 : 'hover:bg-slate-50/70'
                           }
                         >
-                          <td className="py-2 px-3 num text-slate-400">{lr.no}</td>
+                          <td className="py-2 px-3 num text-slate-500">{lr.no}</td>
                           <td className="py-2 px-4">{lr.uraian}</td>
                           {activeComputedNeraca.map((rec) => {
                             const rawVal = (rec as unknown as Record<string, number>)[lr.key] ?? 0;

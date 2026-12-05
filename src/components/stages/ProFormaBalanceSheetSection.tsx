@@ -105,7 +105,7 @@ const SyncedSliderControl: React.FC<SyncedSliderControlProps> = ({
             }}
             className="w-20 h-7 px-2 text-xs num font-semibold text-right border border-slate-300 rounded bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100"
           />
-          {unit && <span className="text-[11px] text-slate-500 min-w-[26px]">{unit}</span>}
+          {unit && <span className="text-xs text-slate-500 min-w-[26px]">{unit}</span>}
         </div>
       </div>
 
@@ -124,12 +124,12 @@ const SyncedSliderControl: React.FC<SyncedSliderControlProps> = ({
       />
 
       {(helperLeft || helperRight) && (
-        <div className="flex items-center justify-between gap-2 text-[10px] text-slate-500">
+        <div className="flex items-center justify-between gap-2 text-xs text-slate-500">
           <span className="truncate">{helperLeft}</span>
           <span className="shrink-0 num">{helperRight}</span>
         </div>
       )}
-      {note && <p className="text-[10px] text-slate-500 leading-snug">{note}</p>}
+      {note && <p className="text-xs text-slate-500 leading-snug">{note}</p>}
     </div>
   );
 };
@@ -348,30 +348,22 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
 
   return (
     <div className="space-y-5">
-      {/* Header & Copy Actions */}
       <div className="bg-white border border-slate-200 rounded-lg p-5">
         <div className="flex flex-wrap items-start justify-between gap-4">
           <div>
-            <div className="text-xs font-medium text-slate-500">
-              Modul 3C &middot; Neraca Pro-Forma &amp; Modal Kerja 5 Tahun (
-              <span className="num">{firstProjYear}</span> s.d.{' '}
-              <span className="num">{endProjYear}</span>) &middot; Basis T-1 SPT 8A:{' '}
-              <span className="num font-semibold text-slate-800">
-                {proFormaBalanceSheet.baseYear}
-              </span>
-            </div>
-            <h2 className="text-base font-semibold text-slate-900 mt-1 flex items-center gap-2">
+            <h2 className="text-base font-semibold text-slate-900 flex items-center gap-2">
               <Scale className="w-4 h-4 text-blue-700" />
-              Proyeksi Neraca Pro-Forma, Modal Kerja (NWC) &amp; Struktur Modal
+              Proyeksi Neraca Pro-Forma, Modal Kerja (NWC) &amp; Struktur Modal (
+              <span className="num">{firstProjYear}</span> s.d.{' '}
+              <span className="num">{endProjYear}</span>)
             </h2>
             <p className="text-xs text-slate-600 mt-1 max-w-3xl">
-              Terintegrasi penuh (3-Statement Model) dari Neraca Historis Lampiran 8A Basis T-1 (
+              Model 3-Statement terintegrasi dari Neraca SPT 8A Basis T-1 (
               <span className="num font-medium text-slate-800">
                 {proFormaBalanceSheet.baseYear}
               </span>
-              ), Pendapatan Proyeksi, Laba Bersih (EAT), CapEx, dan Penyusutan dari modul sebelumnya.
-              Keseimbangan neraca (<span className="font-medium text-slate-800">A = L + E</span>)
-              dijaga melalui arus kas derivatif (Cash Plug).
+              ) dengan keseimbangan <span className="font-medium text-slate-800">A = L + E</span>{' '}
+              melalui Cash Plug.
             </p>
           </div>
 
@@ -415,16 +407,15 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
           </div>
         </div>
 
-        {/* 6 KPI Summary Cards (3x2 grid so large Rupiah values never wrap or clip) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 mt-4 pt-4 border-t border-slate-200">
           <div className="p-3 rounded-md bg-slate-50 border border-slate-200 min-w-0">
-            <div className="text-[11px] font-medium text-slate-500">
+            <div className="text-xs font-medium text-slate-500">
               Total Aktiva Akhir ({endProjYear})
             </div>
             <div className="text-base font-semibold text-slate-900 num mt-1 whitespace-nowrap">
               {formatIdrNbsp(lastProjectedYear.totalAktiva)}
             </div>
-            <div className="text-[11px] text-slate-500 mt-1 num">
+            <div className="text-xs text-slate-500 mt-1 num">
               CAGR 5-Thn: {currentScenarioData.cagrTotalAktiva >= 0 ? '+' : ''}
               {currentScenarioData.cagrTotalAktiva.toFixed(2)}% &middot; Basis T-1:{' '}
               {formatIdrNbsp(currentScenarioData.baseYearData.totalAktiva)}
@@ -432,13 +423,13 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
           </div>
 
           <div className="p-3 rounded-md bg-slate-50 border border-slate-200 min-w-0">
-            <div className="text-[11px] font-medium text-slate-500">
+            <div className="text-xs font-medium text-slate-500">
               Total Ekuitas Akhir ({endProjYear})
             </div>
             <div className="text-base font-semibold text-slate-900 num mt-1 whitespace-nowrap">
               {formatIdrNbsp(lastProjectedYear.totalEkuitas)}
             </div>
-            <div className="text-[11px] text-slate-500 mt-1 num">
+            <div className="text-xs text-slate-500 mt-1 num">
               CAGR Ekuitas: {currentScenarioData.cagrTotalEkuitas >= 0 ? '+' : ''}
               {currentScenarioData.cagrTotalEkuitas.toFixed(2)}% &middot; ROE Akhir:{' '}
               {lastProjectedYear.returnOnEquity.toFixed(1)}%
@@ -446,33 +437,33 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
           </div>
 
           <div className="p-3 rounded-md bg-slate-50 border border-slate-200 min-w-0">
-            <div className="text-[11px] font-medium text-slate-500">
+            <div className="text-xs font-medium text-slate-500">
               NWC Operasional Akhir ({endProjYear})
             </div>
             <div className="text-base font-semibold text-slate-900 num mt-1 whitespace-nowrap">
               {formatAccountingIdr(lastProjectedYear.nwcOperational)}
             </div>
-            <div className="text-[11px] text-slate-500 mt-1 num">
+            <div className="text-xs text-slate-500 mt-1 num">
               ΔNWC Akhir: {formatAccountingIdr(lastProjectedYear.deltaNWC)} &middot; Basis T-1:{' '}
               {formatAccountingIdr(currentScenarioData.baseYearData.nwcOperational)}
             </div>
           </div>
 
           <div className="p-3 rounded-md bg-slate-50 border border-slate-200 min-w-0">
-            <div className="text-[11px] font-medium text-slate-500">
+            <div className="text-xs font-medium text-slate-500">
               Siklus Konversi Kas (CCC)
             </div>
             <div className="text-base font-semibold text-blue-700 num mt-1 whitespace-nowrap">
               {currentScenarioData.avgCCC} Hari
             </div>
-            <div className="text-[11px] text-slate-500 mt-1 num">
+            <div className="text-xs text-slate-500 mt-1 num">
               DSO {currentScenarioData.avgDSO} + DIO {currentScenarioData.avgDIO} &minus; DPO{' '}
               {currentScenarioData.avgDPO} (Hist: {baselines.avgCCC} hr)
             </div>
           </div>
 
           <div className="p-3 rounded-md bg-slate-50 border border-slate-200 min-w-0">
-            <div className="text-[11px] font-medium text-slate-500">
+            <div className="text-xs font-medium text-slate-500">
               Likuiditas Minimum (Current Ratio)
             </div>
             <div
@@ -482,7 +473,7 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
             >
               {currentScenarioData.minCurrentRatio.toFixed(2)}x
             </div>
-            <div className="text-[11px] text-slate-500 mt-1 num">
+            <div className="text-xs text-slate-500 mt-1 num">
               {currentScenarioData.minCurrentRatio >= 1.5
                 ? 'Memadai (≥ 1,50x) · Going Concern Aman'
                 : 'Di bawah 1,50x · Perlu Tinjau Likuiditas'}
@@ -496,7 +487,7 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                 : 'bg-red-50/70 border-red-200'
             }`}
           >
-            <div className="text-[11px] font-medium text-slate-600">
+            <div className="text-xs font-medium text-slate-600">
               Maks. DER vs PMK 169/2015
             </div>
             <div
@@ -507,7 +498,7 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
               {currentScenarioData.maxDER.toFixed(2)}x{' '}
               <span className="text-xs font-medium">/ 4,00x</span>
             </div>
-            <div className="text-[11px] text-slate-600 mt-1">
+            <div className="text-xs text-slate-600 mt-1">
               {currentScenarioData.maxDER <= 4.0
                 ? 'Patuh PMK 169 (≤ 4:1) · Beban Bunga Deductible'
                 : 'Melebihi 4:1 · Risiko Koreksi Fiskal Bunga'}
@@ -516,7 +507,6 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
         </div>
       </div>
 
-      {/* Per-Year Balance Equilibrium Strip (Total Aset vs Total Liabilitas + Ekuitas) */}
       <div className="bg-white border border-slate-200 rounded-lg p-4">
         <div className="flex flex-wrap items-center justify-between gap-2 mb-3">
           <div className="flex items-center gap-2">
@@ -525,8 +515,8 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
             ) : (
               <AlertTriangle className="w-4 h-4 text-red-600 shrink-0" />
             )}
-            <h3 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">
-              Indikator Keseimbangan Neraca per Tahun (Total Aset vs Total Liabilitas + Ekuitas —{' '}
+            <h3 className="text-sm font-semibold text-slate-900">
+              Indikator Keseimbangan Neraca per Tahun (Total Aset vs Total Liabilitas + Ekuitas,{' '}
               {activeScenario})
             </h3>
           </div>
@@ -590,42 +580,46 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
         </div>
       </div>
 
-      {/* Collapsible Balance Sheet & NWC Assumption Controls (Uniform Two-Way Synced Sliders) */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div
-          onClick={() => setIsDriversExpanded((v) => !v)}
-          className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3 cursor-pointer hover:bg-slate-100/70 transition-colors"
-        >
-          <div className="flex items-center gap-2">
-            <Sliders className="w-4 h-4 text-blue-700" />
+        <div className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <button
+            type="button"
+            onClick={() => setIsDriversExpanded((v) => !v)}
+            className="flex items-center gap-2 text-left"
+          >
+            <Sliders className="w-4 h-4 text-blue-700 shrink-0" />
             <div>
               <h3 className="text-sm font-semibold text-slate-900">
                 Pengaturan Asumsi Modal Kerja (NWC), Aset Tetap &amp; Struktur Pendanaan
               </h3>
-              <p className="text-[11px] text-slate-500">
-                Seluruh parameter rasio &amp; hari menggunakan kontrol sinkron dua arah (slider +
-                input angka). Perubahan langsung memperbarui Neraca Pro-Forma dan FCFF Tahap 4.
+              <p className="text-xs text-slate-500">
+                Kontrol sinkron dua arah (slider + input angka) yang langsung memperbarui Neraca
+                Pro-Forma dan FCFF Tahap 4.
               </p>
             </div>
-          </div>
+          </button>
 
           <div className="flex items-center gap-2">
             <button
               type="button"
-              onClick={(e) => {
-                e.stopPropagation();
-                handleResetToHistorical();
-              }}
+              onClick={handleResetToHistorical}
               className="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded inline-flex items-center gap-1"
             >
               <RefreshCw className="w-3 h-3" />
               Reset ke Historis SPT 8A
             </button>
-            {isDriversExpanded ? (
-              <ChevronUp className="w-4 h-4 text-slate-500" />
-            ) : (
-              <ChevronDown className="w-4 h-4 text-slate-500" />
-            )}
+            <button
+              type="button"
+              onClick={() => setIsDriversExpanded((v) => !v)}
+              aria-label={isDriversExpanded ? 'Sembunyikan pengaturan asumsi' : 'Tampilkan pengaturan asumsi'}
+              className="p-1 text-slate-500 hover:text-slate-900 rounded"
+            >
+              {isDriversExpanded ? (
+                <ChevronUp className="w-4 h-4" />
+              ) : (
+                <ChevronDown className="w-4 h-4" />
+              )}
+            </button>
           </div>
         </div>
 
@@ -645,7 +639,7 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                 </div>
 
                 <SyncedSliderControl
-                  label="DSO — Perputaran Piutang"
+                  label="DSO: Perputaran Piutang"
                   value={wcConfig.dsoDays}
                   onChange={(v) => updateWc('dsoDays', Math.max(0, Math.round(v)))}
                   min={0}
@@ -659,7 +653,7 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                 />
 
                 <SyncedSliderControl
-                  label="DIO — Perputaran Persediaan"
+                  label="DIO: Perputaran Persediaan"
                   value={wcConfig.dioDays}
                   onChange={(v) => updateWc('dioDays', Math.max(0, Math.round(v)))}
                   min={0}
@@ -673,7 +667,7 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                 />
 
                 <SyncedSliderControl
-                  label="DPO — Perputaran Hutang Usaha"
+                  label="DPO: Perputaran Hutang Usaha"
                   value={wcConfig.dpoDays}
                   onChange={(v) => updateWc('dpoDays', Math.max(0, Math.round(v)))}
                   min={0}
@@ -896,7 +890,7 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                       className="w-40 h-7 px-2 text-xs font-semibold text-right"
                     />
                   </div>
-                  <p className="text-[10px] text-slate-500">
+                  <p className="text-xs text-slate-500">
                     Default Rp 0 (tidak ada penambahan modal disetor baru selama masa proyeksi).
                   </p>
                 </div>
@@ -924,7 +918,7 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                       {useNwcSafetyGuard ? 'AKTIF (Direkomendasikan)' : 'NONAKTIF (Standar Konvensional)'}
                     </span>
                   </div>
-                  <p className="text-[11px] text-slate-600 mt-0.5 leading-relaxed">
+                  <p className="text-xs text-slate-600 mt-0.5 leading-relaxed">
                     {useNwcSafetyGuard
                       ? 'Mencegah lonjakan arus kas keluar semu pada tahun pertama bila NWC Basis T-1 bernilai negatif/nol (pendekatan incremental ΔRevenue × Rasio NWC) serta menerapkan guardrail maksimal 50% EBIT agar arus kas operasional tetap wajar.'
                       : 'Menggunakan selisih mutlak langsung (ΔNWC = NWC_t − NWC_{t-1}) tanpa batas pengaman. Perhatikan kemungkinan lonjakan ΔNWC di tahun pertama bila NWC Basis T-1 negatif.'}
@@ -1012,11 +1006,10 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200">
-              {/* SECTION I: AKTIVA LANCAR */}
               <tr className="bg-slate-50">
                 <td
                   colSpan={allYears.length + 1}
-                  className="py-2 px-4 text-[11px] font-bold tracking-wide text-slate-700 uppercase"
+                  className="py-2 px-4 text-xs font-semibold text-slate-800"
                 >
                   I. Aktiva Lancar (Current Assets)
                 </td>
@@ -1091,11 +1084,10 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                 ))}
               </tr>
 
-              {/* SECTION II: AKTIVA TIDAK LANCAR */}
               <tr className="bg-slate-50">
                 <td
                   colSpan={allYears.length + 1}
-                  className="py-2 px-4 text-[11px] font-bold tracking-wide text-slate-700 uppercase"
+                  className="py-2 px-4 text-xs font-semibold text-slate-800"
                 >
                   II. Aktiva Tidak Lancar (Non-Current Assets)
                 </td>
@@ -1172,9 +1164,8 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                 ))}
               </tr>
 
-              {/* TOTAL AKTIVA */}
               <tr className="bg-blue-50/80 font-bold text-blue-950 border-y-2 border-blue-200">
-                <td className="py-2.5 px-4 uppercase tracking-wide text-[11px]">
+                <td className="py-2.5 px-4 text-xs">
                   Total Aktiva (Total Assets)
                 </td>
                 {allYears.map((y) => (
@@ -1187,11 +1178,10 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                 ))}
               </tr>
 
-              {/* SECTION III: KEWAJIBAN LANCAR */}
               <tr className="bg-slate-50">
                 <td
                   colSpan={allYears.length + 1}
-                  className="py-2 px-4 text-[11px] font-bold tracking-wide text-slate-700 uppercase"
+                  className="py-2 px-4 text-xs font-semibold text-slate-800"
                 >
                   III. Kewajiban Lancar (Current Liabilities)
                 </td>
@@ -1255,11 +1245,10 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                 ))}
               </tr>
 
-              {/* SECTION IV: KEWAJIBAN TIDAK LANCAR */}
               <tr className="bg-slate-50">
                 <td
                   colSpan={allYears.length + 1}
-                  className="py-2 px-4 text-[11px] font-bold tracking-wide text-slate-700 uppercase"
+                  className="py-2 px-4 text-xs font-semibold text-slate-800"
                 >
                   IV. Kewajiban Tidak Lancar (Non-Current Liabilities)
                 </td>
@@ -1318,11 +1307,10 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                 ))}
               </tr>
 
-              {/* SECTION V: EKUITAS */}
               <tr className="bg-slate-50">
                 <td
                   colSpan={allYears.length + 1}
-                  className="py-2 px-4 text-[11px] font-bold tracking-wide text-slate-700 uppercase"
+                  className="py-2 px-4 text-xs font-semibold text-slate-800"
                 >
                   V. Ekuitas (Shareholders&apos; Equity)
                 </td>
@@ -1368,7 +1356,7 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                           i === 0 ? 'bg-slate-50/70' : ''
                         }`}
                       >
-                        {i === 0 ? '—' : formatAccountingIdr(-y.dividenTahunIni)}
+                        {i === 0 ? '-' : formatAccountingIdr(-y.dividenTahunIni)}
                       </td>
                     ))}
                   </tr>
@@ -1396,9 +1384,8 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                 ))}
               </tr>
 
-              {/* TOTAL PASIVA */}
               <tr className="bg-blue-50/80 font-bold text-blue-950 border-y-2 border-blue-200">
-                <td className="py-2.5 px-4 uppercase tracking-wide text-[11px]">
+                <td className="py-2.5 px-4 text-xs">
                   Total Pasiva (Kewajiban &amp; Ekuitas)
                 </td>
                 {allYears.map((y) => (
@@ -1428,11 +1415,10 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                 ))}
               </tr>
 
-              {/* SECTION VI: WORKING CAPITAL & CCC */}
               <tr className="bg-slate-50">
                 <td
                   colSpan={allYears.length + 1}
-                  className="py-2 px-4 text-[11px] font-bold tracking-wide text-slate-700 uppercase"
+                  className="py-2 px-4 text-xs font-semibold text-slate-800"
                 >
                   VI. Analisis Modal Kerja (NWC) &amp; Cash Conversion Cycle (CCC)
                 </td>
@@ -1462,7 +1448,7 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
               </tr>
               <tr className="hover:bg-slate-50/70">
                 <td className="py-2 px-4 pl-7 font-medium text-slate-800">
-                  Perubahan NWC Operasional (ΔNWC — Input FCFF)
+                  Perubahan NWC Operasional (ΔNWC, Input FCFF)
                 </td>
                 {allYears.map((y, i) => (
                   <td
@@ -1472,7 +1458,7 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                     }`}
                     title={y.nwcWarningMessage || undefined}
                   >
-                    {i === 0 ? '—' : formatAccountingIdr(y.deltaNWC)}
+                    {i === 0 ? '-' : formatAccountingIdr(y.deltaNWC)}
                     {y.deltaNWCMethod && y.deltaNWCMethod !== 'standard' && (
                       <span className="ml-1 text-[10px] font-semibold uppercase text-amber-700">
                         [{y.deltaNWCMethod === 'incremental' ? 'Inc' : 'Cap'}]
@@ -1503,13 +1489,12 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                 ))}
               </tr>
 
-              {/* DERIVATIVE CASH FLOW (IF DETAILED) */}
               {showDetailedAccounts && (
                 <>
                   <tr className="bg-slate-50">
                     <td
                       colSpan={allYears.length + 1}
-                      className="py-2 px-4 text-[11px] font-bold tracking-wide text-slate-700 uppercase"
+                      className="py-2 px-4 text-xs font-semibold text-slate-800"
                     >
                       Ringkasan Arus Kas Derivatif (Cash Plug Roll-Forward)
                     </td>
@@ -1523,7 +1508,7 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                         key={y.yearNumber}
                         className="py-2 px-3.5 text-right num whitespace-nowrap"
                       >
-                        {i === 0 ? '—' : formatAccountingIdr(y.operatingCashFlow)}
+                        {i === 0 ? '-' : formatAccountingIdr(y.operatingCashFlow)}
                       </td>
                     ))}
                   </tr>
@@ -1536,7 +1521,7 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                         key={y.yearNumber}
                         className="py-2 px-3.5 text-right num whitespace-nowrap"
                       >
-                        {i === 0 ? '—' : formatAccountingIdr(y.investingCashFlow)}
+                        {i === 0 ? '-' : formatAccountingIdr(y.investingCashFlow)}
                       </td>
                     ))}
                   </tr>
@@ -1549,7 +1534,7 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                         key={y.yearNumber}
                         className="py-2 px-3.5 text-right num whitespace-nowrap"
                       >
-                        {i === 0 ? '—' : formatAccountingIdr(y.financingCashFlow)}
+                        {i === 0 ? '-' : formatAccountingIdr(y.financingCashFlow)}
                       </td>
                     ))}
                   </tr>
@@ -1560,18 +1545,17 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
                         key={y.yearNumber}
                         className="py-2 px-3.5 text-right num whitespace-nowrap"
                       >
-                        {i === 0 ? '—' : formatAccountingIdr(y.netCashChange)}
+                        {i === 0 ? '-' : formatAccountingIdr(y.netCashChange)}
                       </td>
                     ))}
                   </tr>
                 </>
               )}
 
-              {/* SECTION VII: LIQUIDITY, SOLVENCY & PMK 169 */}
               <tr className="bg-slate-50">
                 <td
                   colSpan={allYears.length + 1}
-                  className="py-2 px-4 text-[11px] font-bold tracking-wide text-slate-700 uppercase"
+                  className="py-2 px-4 text-xs font-semibold text-slate-800"
                 >
                   VII. Indikator Likuiditas, Solvabilitas &amp; Kepatuhan PMK 169/2015
                 </td>
@@ -1639,31 +1623,31 @@ export const ProFormaBalanceSheetSection: React.FC<ProFormaBalanceSheetSectionPr
         </div>
       </div>
 
-      {/* Collapsible Tax Audit Trail (PMK 169/2015, PMK 172/2023, SPI 330) */}
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-        <div
+        <button
+          type="button"
           onClick={() => setIsAuditTrailExpanded((v) => !v)}
-          className="px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between cursor-pointer hover:bg-slate-100/70 transition-colors"
+          className="w-full px-5 py-3.5 bg-slate-50 border-b border-slate-200 flex items-center justify-between text-left hover:bg-slate-100/70 transition-colors"
         >
           <div className="flex items-center gap-2">
-            <BookOpen className="w-4 h-4 text-blue-700" />
+            <BookOpen className="w-4 h-4 text-blue-700 shrink-0" />
             <div>
               <h3 className="text-sm font-semibold text-slate-900">
                 Catatan Kepatuhan Pajak &amp; Audit Trail Neraca (PMK 169/2015, PMK 172/2023 &amp;
                 SPI 330)
               </h3>
-              <p className="text-[11px] text-slate-500">
+              <p className="text-xs text-slate-500">
                 Kertas kerja pengujian kepatuhan DER 4:1, kewajaran modal kerja PKKU, dan integritas
                 neraca terintegrasi.
               </p>
             </div>
           </div>
           {isAuditTrailExpanded ? (
-            <ChevronUp className="w-4 h-4 text-slate-500" />
+            <ChevronUp className="w-4 h-4 text-slate-500 shrink-0" />
           ) : (
-            <ChevronDown className="w-4 h-4 text-slate-500" />
+            <ChevronDown className="w-4 h-4 text-slate-500 shrink-0" />
           )}
-        </div>
+        </button>
 
         {isAuditTrailExpanded && (
           <div className="p-5 space-y-5">

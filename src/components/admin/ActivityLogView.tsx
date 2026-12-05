@@ -83,7 +83,7 @@ export const ActivityLogView: React.FC<ActivityLogViewProps> = ({
         <div>
           <h1 className="text-xl font-semibold text-slate-900">Log Aktivitas &amp; Metadata Sesi Lokal</h1>
           <p className="text-sm text-slate-600 mt-1">
-            Rekam jejak lokal seluruh aksi pengguna, kalkulasi deterministik, manajemen kasus, dan ekspor dokumen penilaian.
+            Riwayat lokal aksi pengguna, kalkulasi, manajemen kasus, dan ekspor dokumen.
           </p>
         </div>
 
@@ -141,7 +141,7 @@ export const ActivityLogView: React.FC<ActivityLogViewProps> = ({
       <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
         <div className="p-4 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
           <div className="relative w-full sm:w-72">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+            <Search className="w-4 h-4 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2" />
             <input
               type="text"
               value={search}
@@ -195,7 +195,7 @@ export const ActivityLogView: React.FC<ActivityLogViewProps> = ({
                     </td>
                     <td className="py-2.5 px-4 whitespace-nowrap">
                       <span className="font-medium text-slate-900">{item.fullName}</span>
-                      <span className="text-slate-400 mx-1">&middot;</span>
+                      <span className="text-slate-500 mx-1">&middot;</span>
                       <span className="num text-slate-500">{item.username}</span>
                     </td>
                     <td className="py-2.5 px-4 text-slate-600 whitespace-nowrap">

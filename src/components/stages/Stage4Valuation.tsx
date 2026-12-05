@@ -59,29 +59,30 @@ export const Stage4Valuation: React.FC<Stage4ValuationProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Header */}
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
         <div>
-          <h2 className="text-xl font-bold text-slate-900 tracking-tight">
-            Tahap 4 — Proses Valuasi (Indikasi Nilai Dasar &amp; DLOC/DLOM)
-          </h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Alur berurutan: <strong>4A</strong> Indikasi Nilai Dasar 100% Ekuitas (DCF FCFF/FCFE, NTAV, atau Rekonsiliasi Multi-Metode) →{' '}
-            <strong>4B</strong> Penyesuaian DLOC &amp; DLOM (Waterfall SPI 330 / PMK 79/2023) · Acuan Basis T-1 ({macroBenchmark.macroReferenceYear}) menuju Tahun Penilaian T ({macroBenchmark.valuationYear}).
+          <h1 className="text-xl font-semibold text-slate-900">
+            Proses Valuasi (Indikasi Nilai Dasar &amp; DLOC/DLOM)
+          </h1>
+          <p className="text-sm text-slate-600 mt-1 max-w-3xl">
+            Hitung Indikasi Nilai Dasar 100% Ekuitas (4A: DCF, NTAV, atau Multi-Metode), lalu
+            terapkan DLOC &amp; DLOM (4B) berbasis T-1 (
+            <span className="num font-medium text-slate-800">{macroBenchmark.macroReferenceYear}</span>
+            ) untuk Tahun Penilaian T (
+            <span className="num font-medium text-slate-800">{macroBenchmark.valuationYear}</span>).
           </p>
         </div>
       </div>
 
-      {/* Permanent Final Stage 4 Summary Strip (5 Non-Wrapping KPI Cards) */}
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
         <div className="bg-white border border-slate-200 rounded-lg p-3.5">
-          <div className="text-[11px] font-medium text-slate-500">
+          <div className="text-xs font-medium text-slate-500">
             Ekuitas 100% Pra-Diskon (4A)
           </div>
           <div className="text-sm font-bold text-slate-900 num whitespace-nowrap mt-1">
             {formatIdr(wf.step1BaseEquity100Pct)}
           </div>
-          <div className="text-[11px] text-slate-500 mt-0.5 truncate" title={stage4Bundle.baseApproachLabel}>
+          <div className="text-xs text-slate-500 mt-0.5 truncate" title={stage4Bundle.baseApproachLabel}>
             {stage4Bundle.resolvedConfig.activeApproachMode === 'dcf'
               ? `DCF ${stage4Bundle.resolvedConfig.activeMethod} · WACC ${valuation.waccPct.toFixed(2)}%`
               : stage4Bundle.resolvedConfig.activeApproachMode === 'ntav'
@@ -91,55 +92,54 @@ export const Stage4Valuation: React.FC<Stage4ValuationProps> = ({
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-3.5">
-          <div className="text-[11px] font-medium text-slate-500">
+          <div className="text-xs font-medium text-slate-500">
             Potongan DLOC &amp; DLOM (4B)
           </div>
-          <div className="text-sm font-bold text-rose-700 num whitespace-nowrap mt-1">
+          <div className="text-sm font-bold text-red-700 num whitespace-nowrap mt-1">
             ({formatIdr(wf.totalDiscountRp)})
           </div>
-          <div className="text-[11px] text-slate-500 num mt-0.5">
+          <div className="text-xs text-slate-500 num mt-0.5">
             DLOC {wf.step2DlocPctApplied.toFixed(1)}% · DLOM {wf.step3DlomPctApplied.toFixed(1)}% (Ef. −{wf.totalEffectiveDiscountPct.toFixed(1)}%)
           </div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-3.5">
-          <div className="text-[11px] font-medium text-slate-500">
+          <div className="text-xs font-medium text-slate-500">
             Ekuitas 100% Pasca-Diskon (FMV)
           </div>
           <div className="text-sm font-bold text-blue-700 num whitespace-nowrap mt-1">
             {formatIdr(wf.step3FinalFairValueOfEquity)}
           </div>
-          <div className="text-[11px] text-slate-500 num mt-0.5">
+          <div className="text-xs text-slate-500 num mt-0.5">
             PBV Implied {valuation.priceToBookRatio.toFixed(2)}x{wf.isFloorSptActive ? ' · Floor SPT' : ''}
           </div>
         </div>
 
         <div className="bg-white border border-slate-200 rounded-lg p-3.5">
-          <div className="text-[11px] font-medium text-slate-500">
+          <div className="text-xs font-medium text-slate-500">
             Nilai Wajar per Lembar Saham
           </div>
           <div className="text-sm font-bold text-slate-900 num whitespace-nowrap mt-1">
             {formatIdr(wf.step4ValuePerSharePostDiscounts)}
           </div>
-          <div className="text-[11px] text-slate-500 num mt-0.5">
+          <div className="text-xs text-slate-500 num mt-0.5">
             {formatNumber(wf.totalShares)} lbr beredar · Nom. {formatIdr(valuation.parValuePerShare)}
           </div>
         </div>
 
         <div className="bg-emerald-50/70 border border-emerald-200 rounded-lg p-3.5">
-          <div className="text-[11px] font-semibold text-emerald-800">
+          <div className="text-xs font-semibold text-emerald-800">
             Nilai Wajar Porsi Dialihkan
           </div>
           <div className="text-sm font-bold text-emerald-950 num whitespace-nowrap mt-1">
             {formatIdr(wf.step4TransferredSharesValue)}
           </div>
-          <div className="text-[11px] text-emerald-800 num mt-0.5">
-            {formatNumber(wf.sharesTransferred)} lbr ({formatPct(wf.ownershipPct)}) → Tahap 5
+          <div className="text-xs text-emerald-800 num mt-0.5">
+            {formatNumber(wf.sharesTransferred)} lbr ({formatPct(wf.ownershipPct)}) &middot; ke Tahap 5
           </div>
         </div>
       </div>
 
-      {/* Sequential Part Switcher: 4A -> 4B */}
       <div className="bg-white border border-slate-200 rounded-lg p-2 flex flex-col sm:flex-row items-stretch sm:items-center gap-2">
         <button
           type="button"
@@ -155,7 +155,7 @@ export const Stage4Valuation: React.FC<Stage4ValuationProps> = ({
             <div>
               <div className="text-xs font-bold">Bagian 4A · Indikasi Nilai Dasar</div>
               <div
-                className={`text-[11px] ${
+                className={`text-xs ${
                   activePart === '4A' ? 'text-slate-300' : 'text-slate-500'
                 }`}
               >
@@ -172,7 +172,7 @@ export const Stage4Valuation: React.FC<Stage4ValuationProps> = ({
           </span>
         </button>
 
-        <ArrowRight className="w-4 h-4 text-slate-400 shrink-0 hidden sm:block" />
+        <ArrowRight className="w-4 h-4 text-slate-500 shrink-0 hidden sm:block" aria-hidden="true" />
 
         <button
           type="button"
@@ -188,7 +188,7 @@ export const Stage4Valuation: React.FC<Stage4ValuationProps> = ({
             <div>
               <div className="text-xs font-bold">Bagian 4B · Penyesuaian DLOC &amp; DLOM</div>
               <div
-                className={`text-[11px] ${
+                className={`text-xs ${
                   activePart === '4B' ? 'text-slate-300' : 'text-slate-500'
                 }`}
               >
@@ -244,7 +244,6 @@ export const Stage4Valuation: React.FC<Stage4ValuationProps> = ({
                 className="inline-flex items-center gap-2 px-4 py-2 text-xs font-semibold rounded-md bg-emerald-700 hover:bg-emerald-800 text-white transition-colors whitespace-nowrap"
               >
                 Lanjut ke Tahap 5 (Capital Gain &amp; PPh)
-                <ArrowRight className="w-4 h-4" />
               </button>
             )}
           </div>

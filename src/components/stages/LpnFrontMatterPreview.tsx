@@ -453,9 +453,26 @@ export const LpnFrontMatterPreview: React.FC<LpnFrontMatterPreviewProps> = ({ mo
                         </thead>
                         <tbody>
                           {bagianII.informasiTransaksi.ahuTable.rows.map((row) => {
-                            const rowBg = row.isHighlighted ? 'bg-[#fef3c7]' : '';
+                            const rowBg =
+                              row.highlightRole === 'menyerahkan'
+                                ? 'bg-[#fee2e2] text-black'
+                                : row.highlightRole === 'menerima'
+                                  ? 'bg-[#dcfce7] text-black'
+                                  : row.isHighlighted
+                                    ? 'bg-[#fef3c7] text-black'
+                                    : '';
+                            const exactPrintStyle = rowBg
+                              ? ({
+                                  WebkitPrintColorAdjust: 'exact',
+                                  printColorAdjust: 'exact',
+                                } as React.CSSProperties)
+                              : undefined;
                             return (
-                              <tr key={`lpn-ahu-row-${row.no}`} className={rowBg}>
+                              <tr
+                                key={`lpn-ahu-row-${row.no}`}
+                                className={rowBg}
+                                style={exactPrintStyle}
+                              >
                                 <td className="border border-black px-[2px] py-[3px] text-center align-middle tabular-nums">
                                   {row.no}
                                 </td>

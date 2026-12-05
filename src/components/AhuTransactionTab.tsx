@@ -13,16 +13,18 @@ import {
   FileSpreadsheet,
   Plus,
   Printer,
+  RotateCcw,
   Save,
   Send,
   ShieldAlert,
-  Sparkles,
+  ShieldCheck,
   Trash2,
   Upload,
   Users,
   X,
 } from 'lucide-react';
 import {
+  AhuHighlightRole,
   AhuRelatedPartyBasis,
   AhuShareholderEntity,
   AhuTransactionData,
@@ -44,9 +46,11 @@ import {
   formatAhuPctDisplay,
   formatAktaDateIndonesian,
   formatParsedDeedOptionLabel,
+  inferAhuRowHighlightRoleFromDelta,
   parseAhuPercentageNumber,
   parseSingleAhuJsonFile,
   recommendAhuDeedsForValuationYear,
+  resolveAhuRowHighlightKind,
 } from '../tools/ahuUtils';
 import { getDefaultAhuTransactionData } from '../storage/localWorkspaceStore';
 
@@ -71,6 +75,8 @@ interface AhuTransactionTabProps {
     akta2Id: string
   ) => void;
   onSelectedDeedsChange: (akta1Id: string, akta2Id: string) => void;
+  /** Atomic callback to sync Tahun Penilaian (T / T-1) along with updated AHU deed selection */
+  onChangeValuationYear?: (nextYear: number, nextAhuData?: AhuTransactionData) => void;
   /** Opt-in explicit callback to sync AHU fields into Identitas Wajib Pajak & Objek */
   onSyncIdentityFromAhu?: (
     payload: AhuIdentitySyncPayload,
@@ -110,6 +116,7 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
   selectedAkta2DeedId,
   onParsedAhuJsonChange,
   onSelectedDeedsChange,
+  onChangeValuationYear,
   onSyncIdentityFromAhu,
 }) => {
   const data = ahuData ?? getDefaultAhuTransactionData();
@@ -122,6 +129,7 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
   const [syncTaxpayer, setSyncTaxpayer] = useState(true);
   const [selectedTransferorId, setSelectedTransferorId] = useState<string>('');
   const [syncInlineFeedback, setSyncInlineFeedback] = useState<string | null>(null);
+  const saveNoticeTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const syncFeedbackTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const rowNameInputRefs = useRef<Record<string, HTMLInputElement | null>>({});
   const ahuJsonFileInputRef = useRef<HTMLInputElement | null>(null);
@@ -130,6 +138,48 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
     if (!parsedAhuJson) return null;
     return recommendAhuDeedsForValuationYear(parsedAhuJson.deeds, valuationYear);
   }, [parsedAhuJson, valuationYear]);
+
+  const detectedAhuYears = useMemo(() => {
+    if (!parsedAhuJson) return [];
+    return Array.from(
+      new Set(
+        parsedAhuJson.deeds
+          .map((d) => d.year)
+          .filter((y): y is number => y !== null && Number.isFinite(y))
+      )
+    ).sort((a, b) => b - a);
+  }, [parsedAhuJson]);
+
+  const ahuYearSelectOptions = useMemo(() => {
+    const options = detectedAhuYears.map((year) => ({
+      year,
+      hasDeedInJson: true,
+    }));
+    if (
+      detectedAhuYears.length > 0 &&
+      Number.isFinite(valuationYear) &&
+      !detectedAhuYears.includes(valuationYear)
+    ) {
+      options.unshift({
+        year: valuationYear,
+        hasDeedInJson: false,
+      });
+    }
+    return options;
+  }, [detectedAhuYears, valuationYear]);
+
+  const recommendationStatusLabel = useMemo(() => {
+    if (!ahuRecommendation) return '';
+    if (ahuRecommendation.matchType === 'exact' && ahuRecommendation.recommendedYear !== null) {
+      return `Akta tepat di ${ahuRecommendation.recommendedYear}`;
+    }
+    if (ahuRecommendation.matchType === 'nearest' && ahuRecommendation.recommendedYear !== null) {
+      return ahuRecommendation.recommendedYear < valuationYear
+        ? `Pakai akta sebelumnya (${ahuRecommendation.recommendedYear})`
+        : `Pakai akta terdekat (${ahuRecommendation.recommendedYear})`;
+    }
+    return 'Tahun akta tidak tercatat';
+  }, [ahuRecommendation, valuationYear]);
 
   const selectedPairSpecialAnalysis = useMemo(() => {
     if (!parsedAhuJson) return null;
@@ -180,6 +230,24 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
     () => computeSingleSourceTotals(data.shareholders, activeAkta1Header, activeAkta2Header),
     [data.shareholders, activeAkta1Header, activeAkta2Header]
   );
+
+  const highlightSummary = useMemo(() => {
+    let menyerahkan = 0;
+    let menerima = 0;
+    let legacy = 0;
+    for (const item of data.shareholders) {
+      const kind = resolveAhuRowHighlightKind(item);
+      if (kind === 'menyerahkan') menyerahkan += 1;
+      else if (kind === 'menerima') menerima += 1;
+      else if (kind === 'legacy') legacy += 1;
+    }
+    return {
+      menyerahkan,
+      menerima,
+      legacy,
+      total: menyerahkan + menerima + legacy,
+    };
+  }, [data.shareholders]);
 
   const commitChange = (next: AhuTransactionData) => {
     onChangeAhuData({
@@ -240,6 +308,7 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
       nilai_modal_2: '',
       persentase_2: '',
       isHighlighted: false,
+      highlightRole: null,
     };
     commitChange({
       ...data,
@@ -248,12 +317,44 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
     setLastAddedRowId(newId);
   };
 
-  const handleToggleRowHighlight = (id: string) => {
+  const handleSetRowHighlightRole = (id: string, role: AhuHighlightRole) => {
     commitChange({
       ...data,
-      shareholders: data.shareholders.map((row) =>
-        row.id === id ? { ...row, isHighlighted: !row.isHighlighted } : row
-      ),
+      shareholders: data.shareholders.map((row) => {
+        if (row.id !== id) return row;
+        const currentKind = resolveAhuRowHighlightKind(row);
+        const nextRole: AhuHighlightRole | null = currentKind === role ? null : role;
+        return {
+          ...row,
+          isHighlighted: nextRole !== null,
+          highlightRole: nextRole,
+        };
+      }),
+    });
+  };
+
+  const handleAutoHighlightFromDelta = () => {
+    commitChange({
+      ...data,
+      shareholders: data.shareholders.map((row) => {
+        const inferred = inferAhuRowHighlightRoleFromDelta(row);
+        return {
+          ...row,
+          isHighlighted: inferred !== null,
+          highlightRole: inferred,
+        };
+      }),
+    });
+  };
+
+  const handleResetHighlights = () => {
+    commitChange({
+      ...data,
+      shareholders: data.shareholders.map((row) => ({
+        ...row,
+        isHighlighted: false,
+        highlightRole: null,
+      })),
     });
   };
 
@@ -397,22 +498,26 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
     setTimeout(() => setSaveNotice(null), 4000);
   };
 
-  const applySelectedJsonDeeds = (
+  const showSaveNotice = (message: string, durationMs = 5000) => {
+    setSaveNotice(message);
+    if (saveNoticeTimerRef.current) {
+      clearTimeout(saveNoticeTimerRef.current);
+    }
+    saveNoticeTimerRef.current = setTimeout(() => {
+      setSaveNotice(null);
+      saveNoticeTimerRef.current = null;
+    }, durationMs);
+  };
+
+  const buildMergedAhuDataForDeeds = (
     parsedResult: ParsedAhuJsonResult,
     akta1Id: string,
     akta2Id: string,
-    options?: {
-      customNotice?: string;
-      autoApplySpecialRelationship?: boolean;
-    }
-  ) => {
+    autoApplySpecialRelationship = false
+  ): AhuTransactionData | null => {
     const akta1Deed = parsedResult.deeds.find((d) => d.id === akta1Id) ?? null;
     const akta2Deed = parsedResult.deeds.find((d) => d.id === akta2Id) ?? null;
-    if (!akta1Deed && !akta2Deed) {
-      setJsonLoadError('Pilih minimal satu akta (Akta 1 atau Akta 2) sebelum menerapkan ke tabel AHU.');
-      return;
-    }
-    setJsonLoadError(null);
+    if (!akta1Deed && !akta2Deed) return null;
 
     const pairSpecial = evaluateSelectedDeedsSpecialRelationship({
       parsedAhuJson: parsedResult,
@@ -421,11 +526,11 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
     });
 
     const shouldApplySpecial =
-      options?.autoApplySpecialRelationship &&
+      autoApplySpecialRelationship &&
       pairSpecial &&
       pairSpecial.suggestedBases.length > 0;
 
-    const merged = buildAhuTransactionDataFromDeedSelection({
+    return buildAhuTransactionDataFromDeedSelection({
       akta1Deed,
       akta2Deed,
       existingAhuData: data,
@@ -439,13 +544,71 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
           }
         : null,
     });
+  };
+
+  const applySelectedJsonDeeds = (
+    parsedResult: ParsedAhuJsonResult,
+    akta1Id: string,
+    akta2Id: string,
+    options?: {
+      customNotice?: string;
+      autoApplySpecialRelationship?: boolean;
+    }
+  ) => {
+    const merged = buildMergedAhuDataForDeeds(
+      parsedResult,
+      akta1Id,
+      akta2Id,
+      Boolean(options?.autoApplySpecialRelationship)
+    );
+    if (!merged) {
+      setJsonLoadError('Pilih minimal satu akta (Akta 1 atau Akta 2) sebelum menerapkan ke tabel AHU.');
+      return;
+    }
+    setJsonLoadError(null);
     commitChange(merged);
     setSelectedTransferorId('');
-    setSaveNotice(
+    showSaveNotice(
       options?.customNotice ??
-        `Data AHU dari "${parsedResult.sourceFilename}" (${merged.shareholders.length} pemegang saham) berhasil diterapkan ke formulir & pratinjau tabel AHU.`
+        `Data AHU dari "${parsedResult.sourceFilename}" (${merged.shareholders.length} pemegang saham) berhasil diterapkan ke formulir & pratinjau tabel AHU.`,
+      5000
     );
-    setTimeout(() => setSaveNotice(null), 5000);
+  };
+
+  const handleAhuValuationYearChange = (nextYear: number) => {
+    if (!parsedAhuJson || !Number.isFinite(nextYear)) return;
+    const nextRec = recommendAhuDeedsForValuationYear(parsedAhuJson.deeds, nextYear);
+    const nextAkta1 = nextRec.recommendedAkta1Id ?? '';
+    const nextAkta2 = nextRec.recommendedAkta2Id ?? '';
+
+    onSelectedDeedsChange(nextAkta1, nextAkta2);
+    setSelectedTransferorId('');
+    setJsonLoadError(null);
+
+    const merged = buildMergedAhuDataForDeeds(parsedAhuJson, nextAkta1, nextAkta2, true);
+    const stampedMerged = merged
+      ? { ...merged, updatedAt: new Date().toISOString() }
+      : undefined;
+
+    if (onChangeValuationYear) {
+      onChangeValuationYear(nextYear, stampedMerged);
+    } else if (stampedMerged) {
+      onChangeAhuData(stampedMerged);
+    }
+
+    const nextTMinus1 = Math.max(2015, nextYear - 1);
+    const matchSummary =
+      nextRec.matchType === 'exact'
+        ? `akta tepat di ${nextYear}`
+        : nextRec.recommendedYear !== null
+          ? nextRec.recommendedYear < nextYear
+            ? `akta sebelumnya (${nextRec.recommendedYear})`
+            : `akta terdekat (${nextRec.recommendedYear})`
+          : 'entri terbaru';
+    showSaveNotice(
+      `Tahun Penilaian disinkronkan ke T = ${nextYear} (Basis T-1 = ${nextTMinus1}). Pasangan Akta 1 & Akta 2 diperbarui memakai ${matchSummary}.`,
+      5000
+    );
   };
 
   const handleApplyDetectedSpecialRelationship = () => {
@@ -463,6 +626,9 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
 
   useEffect(() => {
     return () => {
+      if (saveNoticeTimerRef.current) {
+        clearTimeout(saveNoticeTimerRef.current);
+      }
       if (syncFeedbackTimerRef.current) {
         clearTimeout(syncFeedbackTimerRef.current);
       }
@@ -624,16 +790,13 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
             <div className="flex items-center gap-2">
               <Building2 className="w-4 h-4 text-blue-700 shrink-0" />
               <h2 className="text-sm font-semibold text-slate-900">
-                Data Transaksi AHU (Administrasi Hukum Umum) &mdash; Komparasi Lintas Akta
+                Data Transaksi AHU (Administrasi Hukum Umum): Komparasi Lintas Akta
               </h2>
             </div>
             <p className="text-xs text-slate-500 max-w-3xl">
-              Catat komposisi pemegang saham serta jabatan pengurus sebelum perubahan (Akta 1) dan
-              saat perubahan (Akta 2) untuk{' '}
+              Komparasi pemegang saham dan pengurus Akta 1 vs Akta 2 untuk{' '}
               <strong className="text-slate-700">{companyName || 'Objek Penilaian'}</strong>. Data
-              ini terisolasi dari kalkulasi DCF, WACC, DLOC/DLOM, proyeksi, dan PPh Tahap 1–5, namun
-              terhubung ke narasi LPn Bagian II.A &amp; III.D serta ikut tersimpan penuh pada Simpan
-              JSON / Muat JSON.
+              terisolasi dari kalkulasi Tahap 1-5 dan tersinkron ke LPn Bagian II.A &amp; III.D.
             </p>
           </div>
 
@@ -693,40 +856,39 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
           </div>
         </div>
 
-        {/* Summary Metrics Strip */}
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs">
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-            <div className="text-[11px] text-slate-500">Pemegang Saham Tercatat</div>
+            <div className="text-xs text-slate-500">Pemegang Saham Tercatat</div>
             <div className="text-base font-semibold text-slate-900 num mt-0.5">
               {data.shareholders.length} Entitas
             </div>
-            <div className="text-[11px] text-slate-500 mt-0.5">
+            <div className="text-xs text-slate-500 mt-0.5">
               Perbandingan susunan lintas Akta 1 vs Akta 2
             </div>
           </div>
 
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-            <div className="text-[11px] text-slate-500 truncate">{activeAkta1Header}</div>
+            <div className="text-xs text-slate-500 truncate">{activeAkta1Header}</div>
             <div className="text-base font-semibold text-slate-900 num mt-0.5">
               {formatAhuInt(totals.totalSaham1) || '0'} lbr &middot;{' '}
               <span className={!totals.isIntegrityValidAkta1 ? 'text-red-700' : 'text-blue-700'}>
                 {formatAhuPctDisplay(totals.totalPersen1) || '0%'}
               </span>
             </div>
-            <div className="text-[11px] text-slate-500 num mt-0.5">
+            <div className="text-xs text-slate-500 num mt-0.5">
               Modal Disetor: Rp{formatAhuInt(totals.totalModal1) || '0'}
             </div>
           </div>
 
           <div className="p-3 bg-slate-50 border border-slate-200 rounded-md">
-            <div className="text-[11px] text-slate-500 truncate">{activeAkta2Header}</div>
+            <div className="text-xs text-slate-500 truncate">{activeAkta2Header}</div>
             <div className="text-base font-semibold text-slate-900 num mt-0.5">
               {formatAhuInt(totals.totalSaham2) || '0'} lbr &middot;{' '}
               <span className={!totals.isIntegrityValidAkta2 ? 'text-red-700' : 'text-emerald-700'}>
                 {formatAhuPctDisplay(totals.totalPersen2) || '0%'}
               </span>
             </div>
-            <div className="text-[11px] text-slate-500 num mt-0.5">
+            <div className="text-xs text-slate-500 num mt-0.5">
               Modal Disetor: Rp{formatAhuInt(totals.totalModal2) || '0'}
             </div>
           </div>
@@ -775,7 +937,7 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
                 Validasi Integritas Persentase (Di Luar Batas Kewajaran 99,98% – 100,02%)
               </span>
             </div>
-            <ul className="list-disc list-inside space-y-0.5 text-[11px] text-red-700">
+            <ul className="list-disc list-inside space-y-0.5 text-xs text-red-700">
               {totals.integrityErrors.map((err, i) => (
                 <li key={i}>{err}</li>
               ))}
@@ -804,22 +966,20 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
                 )}
               </div>
               <p className="text-xs text-slate-500">
-                Mode file tunggal (1 file JSON individu).
                 {parsedAhuJson.companyName ? (
                   <>
-                    {' '}
                     Entitas pada JSON:{' '}
-                    <strong className="text-slate-700">{parsedAhuJson.companyName}</strong>.
+                    <strong className="text-slate-700">{parsedAhuJson.companyName}</strong>.{' '}
                   </>
-                ) : null}{' '}
-                Pilih pasangan Akta 1 (Sebelum Perubahan) dan Akta 2 (Saat Perubahan) di bawah ini
-                sesuai kebutuhan pengujian.
+                ) : null}
+                Pilih pasangan Akta 1 (Sebelum Perubahan) dan Akta 2 (Saat Perubahan) untuk
+                pengujian.
               </p>
             </div>
             <button
               type="button"
               onClick={() => onParsedAhuJsonChange(null, '', '')}
-              className="p-1.5 text-slate-400 hover:text-slate-700 hover:bg-slate-100 rounded-md shrink-0 cursor-pointer"
+              className="p-1.5 text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-md shrink-0 cursor-pointer"
               title="Tutup panel pilihan akta JSON AHU"
               aria-label="Tutup panel pilihan akta JSON AHU"
             >
@@ -829,66 +989,90 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
 
           {/* Kotak Rekomendasi Berdasarkan Tahun Penilaian (T) */}
           <div
-            className={`p-3.5 rounded-md border text-xs flex flex-wrap items-start justify-between gap-3 ${
+            className={`p-3.5 rounded-md border text-xs space-y-2 ${
               ahuRecommendation.matchType === 'exact'
                 ? 'bg-emerald-50/80 border-emerald-200 text-emerald-950'
                 : 'bg-amber-50/80 border-amber-200 text-amber-950'
             }`}
           >
-            <div className="flex items-start gap-2.5 min-w-0 flex-1">
-              <Calendar
-                className={`w-4 h-4 shrink-0 mt-0.5 ${
-                  ahuRecommendation.matchType === 'exact' ? 'text-emerald-700' : 'text-amber-700'
-                }`}
-              />
-              <div className="space-y-1 min-w-0">
-                <div className="font-semibold flex flex-wrap items-center gap-2">
-                  <span>
-                    Rekomendasi Tahun Akta untuk Tahun Penilaian (T ={' '}
-                    <span className="num">{valuationYear}</span>)
+            <div className="flex flex-wrap items-center justify-between gap-2.5">
+              <div className="flex flex-wrap items-center gap-2 min-w-0">
+                <Calendar
+                  aria-hidden="true"
+                  className={`w-4 h-4 shrink-0 ${
+                    ahuRecommendation.matchType === 'exact' ? 'text-emerald-700' : 'text-amber-700'
+                  }`}
+                />
+                <span className="font-semibold">
+                  Rekomendasi Akta untuk Tahun Penilaian (T ={' '}
+                  <span className="num">{valuationYear}</span>)
+                </span>
+                {recommendationStatusLabel && (
+                  <span
+                    className={`num text-[11px] px-2 py-0.5 rounded font-semibold ${
+                      ahuRecommendation.matchType === 'exact'
+                        ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
+                        : 'bg-amber-100 text-amber-900 border border-amber-300'
+                    }`}
+                  >
+                    {recommendationStatusLabel}
                   </span>
-                  {ahuRecommendation.recommendedYear !== null && (
-                    <span
-                      className={`num text-[11px] px-2 py-0.5 rounded font-semibold ${
-                        ahuRecommendation.matchType === 'exact'
-                          ? 'bg-emerald-100 text-emerald-900 border border-emerald-300'
-                          : 'bg-amber-100 text-amber-900 border border-amber-300'
-                      }`}
+                )}
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2 shrink-0">
+                {detectedAhuYears.length > 0 && onChangeValuationYear && (
+                  <div className="inline-flex items-center gap-1.5">
+                    <label
+                      htmlFor="ahu-valuation-year-select"
+                      className="text-xs font-medium whitespace-nowrap"
                     >
-                      {ahuRecommendation.matchType === 'exact'
-                        ? `Sesuai T = ${ahuRecommendation.recommendedYear}`
-                        : `Terdekat: Tahun ${ahuRecommendation.recommendedYear}`}
-                    </span>
-                  )}
-                </div>
-                <p className="leading-relaxed opacity-95">{ahuRecommendation.reason}</p>
+                      Tahun (T)
+                    </label>
+                    <select
+                      id="ahu-valuation-year-select"
+                      value={valuationYear}
+                      onChange={(e) => handleAhuValuationYearChange(Number(e.target.value))}
+                      className="h-8 px-2.5 text-xs font-semibold num bg-white text-slate-900 border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600 cursor-pointer"
+                    >
+                      {ahuYearSelectOptions.map((opt) => (
+                        <option key={opt.year} value={opt.year}>
+                          {opt.hasDeedInJson
+                            ? `${opt.year}`
+                            : `${opt.year} (T aktif, tanpa akta)`}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    const rec1 = ahuRecommendation.recommendedAkta1Id ?? '';
+                    const rec2 = ahuRecommendation.recommendedAkta2Id ?? '';
+                    onSelectedDeedsChange(rec1, rec2);
+                    applySelectedJsonDeeds(parsedAhuJson, rec1, rec2, {
+                      autoApplySpecialRelationship: true,
+                      customNotice: `Pasangan akta rekomendasi untuk Tahun Penilaian T = ${valuationYear} beserta hasil deteksi Hubungan Istimewa telah diterapkan ke tabel AHU.`,
+                    });
+                  }}
+                  className="h-8 px-3 text-xs font-medium bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
+                >
+                  Gunakan Rekomendasi T={valuationYear}
+                </button>
               </div>
             </div>
 
-            <button
-              type="button"
-              onClick={() => {
-                const rec1 = ahuRecommendation.recommendedAkta1Id ?? '';
-                const rec2 = ahuRecommendation.recommendedAkta2Id ?? '';
-                onSelectedDeedsChange(rec1, rec2);
-                applySelectedJsonDeeds(parsedAhuJson, rec1, rec2, {
-                  autoApplySpecialRelationship: true,
-                  customNotice: `Pasangan akta rekomendasi untuk Tahun Penilaian T = ${valuationYear} beserta hasil deteksi Hubungan Istimewa telah diterapkan ke tabel AHU.`,
-                });
-              }}
-              className="px-3 py-1.5 text-xs font-medium bg-white hover:bg-slate-50 text-slate-800 border border-slate-300 rounded-md whitespace-nowrap shrink-0 cursor-pointer"
-            >
-              Gunakan Rekomendasi T={valuationYear}
-            </button>
+            <p className="leading-relaxed opacity-95">{ahuRecommendation.reason}</p>
           </div>
 
           {parsedAhuJson.warnings.length > 0 && (
-            <div className="p-2.5 rounded-md bg-slate-50 border border-slate-200 text-[11px] text-slate-600">
+            <div className="p-2.5 rounded-md bg-slate-50 border border-slate-200 text-xs text-slate-600">
               {parsedAhuJson.warnings.join(' ')}
             </div>
           )}
 
-          {/* Pemilih Akta 1 & Akta 2 dari Daftar Akta pada JSON */}
           <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 text-xs">
             <div className="space-y-1.5">
               <label
@@ -903,12 +1087,12 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
                 onChange={(e) => onSelectedDeedsChange(e.target.value, selectedAkta2DeedId)}
                 className="w-full h-9 px-3 bg-white border border-slate-300 rounded-md text-xs focus:outline-none focus:ring-2 focus:ring-blue-600"
               >
-                <option value="">— Kosongkan / Tidak Dipilih —</option>
+                <option value="">(Kosongkan / Tidak Dipilih)</option>
                 {parsedAhuJson.deeds.map((deed) => {
                   const isRec1 = deed.id === ahuRecommendation.recommendedAkta1Id;
                   return (
                     <option key={deed.id} value={deed.id}>
-                      {isRec1 ? '★ [Rekomendasi Akta 1] ' : ''}
+                      {isRec1 ? '[Rekomendasi Akta 1] ' : ''}
                       {formatParsedDeedOptionLabel(deed)}
                     </option>
                   );
@@ -921,7 +1105,7 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
                 htmlFor="ahu-json-akta2-select"
                 className="block font-semibold text-emerald-900"
               >
-                Pilih Akta 2 (Saat Perubahan &mdash; Acuan Tahun Penilaian T={valuationYear})
+                Pilih Akta 2 (Saat Perubahan, Acuan Tahun Penilaian T={valuationYear})
               </label>
               <select
                 id="ahu-json-akta2-select"
@@ -929,13 +1113,13 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
                 onChange={(e) => onSelectedDeedsChange(selectedAkta1DeedId, e.target.value)}
                 className="w-full h-9 px-3 bg-white border border-slate-300 rounded-md text-xs focus:outline-none focus:ring-2 focus:ring-emerald-600"
               >
-                <option value="">— Kosongkan / Tidak Dipilih —</option>
+                <option value="">(Kosongkan / Tidak Dipilih)</option>
                 {parsedAhuJson.deeds.map((deed) => {
                   const isRec2 = deed.id === ahuRecommendation.recommendedAkta2Id;
                   const recTag = isRec2
                     ? ahuRecommendation.matchType === 'exact'
-                      ? `★ [Rekomendasi T=${valuationYear}] `
-                      : `★ [Terdekat T=${valuationYear}] `
+                      ? `[Rekomendasi T=${valuationYear}] `
+                      : `[Terdekat T=${valuationYear}] `
                     : '';
                   return (
                     <option key={deed.id} value={deed.id}>
@@ -948,7 +1132,6 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
             </div>
           </div>
 
-          {/* Ringkasan Mutasi Saham & Deteksi Hubungan Istimewa Pasal 18 ayat (4) */}
           {selectedPairSpecialAnalysis && (
             <div className="p-4 rounded-md bg-slate-50 border border-slate-200 space-y-3 text-xs">
               <div className="flex flex-wrap items-start justify-between gap-2">
@@ -967,7 +1150,7 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
                         : 'Analisis Struktur Kepemilikan & Hubungan Istimewa (Pasal 18 ayat (4) UU PPh)'}
                     </div>
                     {selectedPairSpecialAnalysis.comparison && (
-                      <p className="text-[11px] text-slate-600 leading-relaxed">
+                      <p className="text-xs text-slate-600 leading-relaxed">
                         {selectedPairSpecialAnalysis.comparison.eventSummary}
                       </p>
                     )}
@@ -978,29 +1161,28 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
                   <button
                     type="button"
                     onClick={handleApplyDetectedSpecialRelationship}
-                    className="px-2.5 py-1.5 text-[11px] font-medium text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+                    className="px-2.5 py-1.5 text-xs font-medium text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
                   >
-                    <Sparkles className="w-3.5 h-3.5" />
+                    <ShieldCheck className="w-3.5 h-3.5" />
                     Terapkan Deteksi Hubungan Istimewa
                   </button>
                 )}
               </div>
 
-              {/* Arus Peralihan Saham Terdeteksi */}
               {selectedPairSpecialAnalysis.comparison &&
                 selectedPairSpecialAnalysis.comparison.transferFlows.length > 0 && (
                   <div className="space-y-1.5">
-                    <div className="text-[11px] font-semibold text-slate-700">
+                    <div className="text-xs font-semibold text-slate-700">
                       Estimasi Alur Peralihan Saham:
                     </div>
                     <div className="flex flex-wrap gap-1.5">
                       {selectedPairSpecialAnalysis.comparison.transferFlows.map((flow, idx) => (
                         <span
                           key={idx}
-                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white border border-slate-200 text-[11px] text-slate-800"
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded bg-white border border-slate-200 text-xs text-slate-800"
                         >
                           <span className="font-medium">{flow.fromName}</span>
-                          <ArrowRight className="w-3 h-3 text-slate-400 shrink-0" />
+                          <ArrowRight className="w-3 h-3 text-slate-500 shrink-0" />
                           <span className="font-medium">{flow.toName}</span>
                           <span className="num font-semibold text-blue-800">
                             ({formatAhuInt(flow.lembar)} lbr)
@@ -1011,25 +1193,23 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
                   </div>
                 )}
 
-              {/* Badge Hubungan Istimewa Pasal 18 ayat (4) */}
               {selectedPairSpecialAnalysis.badges.length > 0 && (
                 <div className="flex flex-wrap gap-1.5">
                   {selectedPairSpecialAnalysis.badges.map((badge) => (
                     <span
                       key={badge.type}
-                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 text-[11px] font-medium"
+                      className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-amber-50 border border-amber-200 text-amber-900 text-xs font-medium"
                       title={badge.pasalRef}
                     >
                       <span>{badge.label}</span>
-                      <span className="text-[10px] text-amber-700">({badge.pasalRef})</span>
+                      <span className="text-[11px] text-amber-700">({badge.pasalRef})</span>
                     </span>
                   ))}
                 </div>
               )}
 
-              {/* Klaster Keluarga / Domisili */}
               {selectedPairSpecialAnalysis.familyClusters.length > 0 && (
-                <div className="text-[11px] text-slate-600 space-y-1 pt-1 border-t border-slate-200/80">
+                <div className="text-xs text-slate-600 space-y-1 pt-1 border-t border-slate-200/80">
                   {selectedPairSpecialAnalysis.familyClusters.map((fc, idx) => (
                     <div key={idx}>
                       <strong className="text-slate-800">{fc.familyName}:</strong>{' '}
@@ -1042,12 +1222,10 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
           )}
 
           <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-slate-100">
-            <span className="text-[11px] text-slate-500">
+            <span className="text-xs text-slate-500">
               Tahun tersedia pada JSON:{' '}
               <strong className="num text-slate-700">
-                {Array.from(
-                  new Set(parsedAhuJson.deeds.map((d) => d.year).filter((y): y is number => y !== null))
-                ).join(', ') || 'Tidak tercatat'}
+                {detectedAhuYears.join(', ') || 'Tidak tercatat'}
               </strong>
             </span>
             <button
@@ -1151,9 +1329,8 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
                 <span>Sinkronisasi Opt-In ke Tab Identitas Wajib Pajak &amp; Objek</span>
               </h3>
               <p className="text-xs text-slate-500">
-                Data AHU tetap terisolasi secara default dari Tahap 1 s.d. 5. Gunakan tombol di bawah
-                hanya apabila Anda ingin menyalin data identitas dan struktur saham dari AHU ke Tab
-                Identitas Wajib Pajak &amp; Objek.
+                Salin data identitas dan struktur saham terpilih dari AHU ke Tab Identitas Wajib
+                Pajak &amp; Objek secara opt-in.
               </p>
             </div>
             <button
@@ -1292,14 +1469,13 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
         </section>
       )}
 
-      {/* Identitas Akta 1 vs Akta 2 */}
       <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
         <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3.5">
           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-blue-800">
+            <h3 className="text-sm font-semibold text-blue-800">
               Data Akta 1 (Sebelum Perubahan)
             </h3>
-            <span className="text-[11px] font-mono text-slate-600">
+            <span className="text-xs font-mono text-slate-600">
               Total Riil: <strong>{formatAhuInt(totals.totalSaham1) || '0'}</strong> lbr
             </span>
           </div>
@@ -1334,10 +1510,10 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
 
         <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3.5">
           <div className="flex items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
-            <h3 className="text-xs font-semibold uppercase tracking-wide text-emerald-800">
+            <h3 className="text-sm font-semibold text-emerald-800">
               Data Akta 2 (Saat Perubahan)
             </h3>
-            <span className="text-[11px] font-mono text-slate-600">
+            <span className="text-xs font-mono text-slate-600">
               Total Riil: <strong>{formatAhuInt(totals.totalSaham2) || '0'}</strong> lbr
             </span>
           </div>
@@ -1371,7 +1547,6 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
         </section>
       </div>
 
-      {/* Unsur Hubungan Istimewa (Pasal 18 ayat (4) UU PPh — untuk konteks LPn Bagian II.A & III.D) */}
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-3.5">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-2.5 border-b border-slate-200">
           <div className="flex items-center gap-2">
@@ -1381,8 +1556,8 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
                 Identifikasi Unsur Hubungan Istimewa Lintas Pemegang Saham (Pasal 18 ayat (4) UU PPh)
               </h3>
               <p className="text-xs text-slate-500">
-                Opsional &mdash; pilih dasar hubungan istimewa yang teridentifikasi pada transaksi AHU
-                untuk dipertajam secara otomatis pada narasi LPn Bagian II.A dan III.D.
+                Opsional: pilih dasar hubungan istimewa pada transaksi AHU untuk narasi LPn Bagian
+                II.A dan III.D.
               </p>
             </div>
           </div>
@@ -1390,9 +1565,9 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
             <button
               type="button"
               onClick={handleApplyDetectedSpecialRelationship}
-              className="px-2.5 py-1.5 text-[11px] font-medium text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
+              className="px-2.5 py-1.5 text-xs font-medium text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap shrink-0 cursor-pointer"
             >
-              <Sparkles className="w-3.5 h-3.5" />
+              <ShieldCheck className="w-3.5 h-3.5" />
               Isi Otomatis dari Deteksi AHU
             </button>
           )}
@@ -1418,7 +1593,7 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
                 />
                 <div className="space-y-0.5">
                   <div className="text-xs font-semibold text-slate-900">{opt.label}</div>
-                  <div className="text-[11px] text-slate-500 leading-snug">{opt.hint}</div>
+                  <div className="text-xs text-slate-500 leading-snug">{opt.hint}</div>
                 </div>
               </label>
             );
@@ -1773,32 +1948,82 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
             </div>
           </div>
 
-          <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-slate-500">
-            <span>
-              Centang kotak di sebelah kiri luar baris untuk menandai/memberi warna sorotan lembut
-              pada pihak yang transaksinya diperhatikan/diuji. Kotak centang tidak ikut tercetak
-              pada PDF/LPn dan tidak menambah kolom pada ekspor <strong>.xlsx</strong>.
+          <div className="flex flex-wrap items-center justify-between gap-2.5 text-xs">
+            <div className="flex flex-wrap items-center gap-2 min-w-0">
+              <span className="text-slate-600">
+                Pilih <strong className="text-slate-800">&minus;</strong> (Menyerahkan) atau{' '}
+                <strong className="text-slate-800">+</strong> (Menerima) di kiri baris untuk warna
+                sorotan cetak/PDF/LPn/<strong>.xlsx</strong>.
+              </span>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-1.5 shrink-0">
+              <button
+                type="button"
+                onClick={handleAutoHighlightFromDelta}
+                className="px-2.5 py-1 text-xs font-medium text-blue-800 bg-blue-50 hover:bg-blue-100 border border-blue-200 rounded-md whitespace-nowrap cursor-pointer"
+              >
+                Tandai Otomatis dari Selisih Saham
+              </button>
+              <button
+                type="button"
+                onClick={handleResetHighlights}
+                disabled={highlightSummary.total === 0}
+                className="px-2.5 py-1 text-xs font-medium text-slate-700 bg-white hover:bg-slate-50 border border-slate-300 disabled:opacity-45 disabled:cursor-not-allowed rounded-md inline-flex items-center gap-1 whitespace-nowrap cursor-pointer"
+              >
+                <RotateCcw className="w-3 h-3" aria-hidden="true" />
+                Reset Sorotan
+              </button>
+            </div>
+          </div>
+
+          <div
+            className="flex flex-wrap items-center gap-1.5 text-xs"
+            role="status"
+            aria-live="polite"
+          >
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-slate-100 text-slate-800 border border-slate-300 font-medium num">
+              {highlightSummary.total} baris disorot
             </span>
-            {data.shareholders.some((item) => item.isHighlighted) && (
-              <span className="inline-flex items-center gap-1.5 text-amber-900 bg-[#fef3c7] border border-amber-300 px-2 py-0.5 rounded font-medium shrink-0">
-                <span className="w-2.5 h-2.5 rounded-sm bg-amber-300 border border-amber-500 inline-block" />
-                {data.shareholders.filter((item) => item.isHighlighted).length} baris disorot
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-red-50 text-red-900 border border-red-200 font-medium num">
+              <span
+                aria-hidden="true"
+                className="w-2.5 h-2.5 rounded-xs bg-red-500 border border-red-600 inline-block shrink-0"
+              />
+              Menyerahkan: {highlightSummary.menyerahkan}
+            </span>
+            <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-emerald-50 text-emerald-900 border border-emerald-200 font-medium num">
+              <span
+                aria-hidden="true"
+                className="w-2.5 h-2.5 rounded-xs bg-emerald-600 border border-emerald-700 inline-block shrink-0"
+              />
+              Menerima: {highlightSummary.menerima}
+            </span>
+            {highlightSummary.legacy > 0 && (
+              <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-amber-50 text-amber-900 border border-amber-200 font-medium num">
+                <span
+                  aria-hidden="true"
+                  className="w-2.5 h-2.5 rounded-xs bg-amber-500 border border-amber-600 inline-block shrink-0"
+                />
+                Lainnya: {highlightSummary.legacy}
               </span>
             )}
           </div>
 
-          <div className="overflow-x-auto bg-white p-5 rounded-md border border-slate-300">
-            <div className="pl-7 print:pl-0 text-center text-sm font-bold text-black mb-4">
+          <div className="official-paper-preview overflow-x-auto bg-white p-5 rounded-md border border-slate-300">
+            <div className="pl-14 print:pl-0 text-center text-sm font-bold text-black mb-4">
               {tableTitle}
             </div>
-            <table className="w-full border-collapse text-xs text-black font-sans min-w-[1148px]">
+            <table className="w-full border-collapse text-xs text-black font-sans min-w-[1176px]">
               <thead>
                 <tr>
                   <th
                     rowSpan={3}
-                    aria-hidden="true"
-                    className="border-0 bg-transparent w-7 p-0 print:hidden"
-                  />
+                    title="− Menyerahkan (Melepas) · + Menerima"
+                    className="border-0 bg-transparent w-14 pr-2 py-1 text-center align-bottom text-[10px] font-medium text-slate-600 print:hidden"
+                  >
+                    &minus; / +
+                  </th>
                   <th
                     rowSpan={3}
                     className="border border-black px-2 py-2 text-center font-normal align-middle w-10"
@@ -1899,18 +2124,51 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
               </thead>
               <tbody>
                 {data.shareholders.map((item, idx) => {
-                  const rowBgClass = item.isHighlighted ? 'bg-[#fef3c7]' : '';
+                  const highlightKind = resolveAhuRowHighlightKind(item);
+                  const rowBgClass =
+                    highlightKind === 'menyerahkan'
+                      ? 'bg-[#fee2e2] text-black'
+                      : highlightKind === 'menerima'
+                        ? 'bg-[#dcfce7] text-black'
+                        : highlightKind === 'legacy'
+                          ? 'bg-[#fef3c7] text-black'
+                          : '';
+                  const rowLabel = item.nama_pemegang_saham || `baris ke-${idx + 1}`;
+                  const isMenyerahkan = highlightKind === 'menyerahkan';
+                  const isMenerima = highlightKind === 'menerima';
                   return (
                     <tr key={`ahu-preview-${item.id}`}>
-                      <td className="border-0 bg-transparent pr-2 py-1.5 text-center align-middle w-7 print:hidden">
-                        <input
-                          type="checkbox"
-                          checked={Boolean(item.isHighlighted)}
-                          onChange={() => handleToggleRowHighlight(item.id)}
-                          aria-label={`Sorot baris pemegang saham ${item.nama_pemegang_saham || `ke-${idx + 1}`}`}
-                          title="Tandai / sorot baris pihak yang transaksinya diuji"
-                          className="h-3.5 w-3.5 rounded border-slate-400 accent-amber-600 cursor-pointer align-middle"
-                        />
+                      <td className="border-0 bg-transparent pr-2 py-1.5 text-center align-middle w-14 print:hidden">
+                        <div className="inline-flex items-center gap-1">
+                          <button
+                            type="button"
+                            onClick={() => handleSetRowHighlightRole(item.id, 'menyerahkan')}
+                            aria-pressed={isMenyerahkan}
+                            aria-label={`Tandai ${rowLabel} sebagai Menyerahkan (Melepas) saham`}
+                            title="Menyerahkan / Melepas saham"
+                            className={`w-5 h-5 rounded border text-[11px] leading-none inline-flex items-center justify-center cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-red-600 ${
+                              isMenyerahkan
+                                ? 'bg-[#dc2626] text-white border-[#b91c1c] font-bold'
+                                : 'bg-white text-slate-600 border-slate-300 hover:bg-[#fee2e2] hover:text-[#991b1b] hover:border-[#fca5a5]'
+                            }`}
+                          >
+                            &minus;
+                          </button>
+                          <button
+                            type="button"
+                            onClick={() => handleSetRowHighlightRole(item.id, 'menerima')}
+                            aria-pressed={isMenerima}
+                            aria-label={`Tandai ${rowLabel} sebagai Menerima saham`}
+                            title="Menerima saham"
+                            className={`w-5 h-5 rounded border text-[11px] leading-none inline-flex items-center justify-center cursor-pointer transition-colors focus:outline-none focus:ring-2 focus:ring-emerald-600 ${
+                              isMenerima
+                                ? 'bg-[#15803d] text-white border-[#166534] font-bold'
+                                : 'bg-white text-slate-600 border-slate-300 hover:bg-[#dcfce7] hover:text-[#166534] hover:border-[#86efac]'
+                            }`}
+                          >
+                            +
+                          </button>
+                        </div>
                       </td>
                       <td
                         className={`border border-black px-2 py-1.5 text-center align-middle tabular-nums ${rowBgClass}`}
@@ -1978,7 +2236,7 @@ export const AhuTransactionTab: React.FC<AhuTransactionTabProps> = ({
                 <tr className="font-bold">
                   <td
                     aria-hidden="true"
-                    className="border-0 bg-transparent w-7 p-0 print:hidden"
+                    className="border-0 bg-transparent w-14 p-0 print:hidden"
                   />
                   <td colSpan={4} className="border border-black px-3 py-1.5 text-center align-middle">
                     Total

@@ -189,12 +189,12 @@ export const FormattedNumberInput: React.FC<FormattedNumberInputProps> = ({
           onFocus={handleFocus}
           onBlur={handleBlur}
           onChange={handleChange}
-          className={`w-full num bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100 disabled:text-slate-400 ${
+          className={`w-full num bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100 disabled:text-slate-600 ${
             prefix ? 'pl-9' : 'pl-2.5'
           } ${suffix ? 'pr-12' : 'pr-2.5'} ${inputClassName}`}
         />
         {suffix && (
-          <span className="absolute right-3 text-[11px] font-medium text-slate-400 pointer-events-none select-none">
+          <span className="absolute right-3 text-xs font-medium text-slate-500 pointer-events-none select-none">
             {suffix}
           </span>
         )}
@@ -215,7 +215,7 @@ export const FormattedNumberInput: React.FC<FormattedNumberInputProps> = ({
       onFocus={handleFocus}
       onBlur={handleBlur}
       onChange={handleChange}
-      className={`num bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100 disabled:text-slate-400 ${className} ${inputClassName}`}
+      className={`num bg-white border border-slate-300 rounded-md focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100 disabled:text-slate-600 ${className} ${inputClassName}`}
     />
   );
 };

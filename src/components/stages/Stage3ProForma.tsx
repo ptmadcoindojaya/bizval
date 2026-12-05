@@ -12,11 +12,10 @@ import {
 } from 'recharts';
 import {
   Sliders,
-  Sparkles,
+  SlidersHorizontal,
   CheckCircle2,
   AlertTriangle,
   Info,
-  ArrowRight,
   TrendingUp,
   FileSpreadsheet,
   Scale,
@@ -139,24 +138,16 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Stage 3 Top Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="text-xs font-medium text-slate-500">
-            Tahap 3 dari 6 &middot; Basis T-1 (<span className="num">{proForma.baseYear}</span>) &rarr;
-            Proyeksi <span className="num">{proForma.baseYear + 1}</span> (
-            {getRelativeYearTag(proForma.baseYear + 1)}) s.d.{' '}
-            <span className="num">{proForma.baseYear + 5}</span> (
-            {getRelativeYearTag(proForma.baseYear + 5)})
-          </div>
-          <h1 className="text-xl font-semibold text-slate-900 mt-1">
+          <h1 className="text-xl font-semibold text-slate-900">
             Proyeksi Pendapatan, Laba Rugi &amp; Neraca Pro-Forma
           </h1>
           <p className="text-sm text-slate-600 mt-1 max-w-3xl">
-            Alur proyeksi 5 tahun terintegrasi dari basis realisasi SPT T-1 (
-            <span className="num font-medium text-slate-800">{proForma.baseYear}</span>) menuju Tahun
-            Penilaian T (<span className="num font-medium text-slate-800">{valuationYear}</span>) dan 4
-            tahun berikutnya.
+            Proyeksi 5 tahun (<span className="num font-medium text-slate-800">{proForma.baseYear + 1}</span>{' '}
+            s.d. <span className="num font-medium text-slate-800">{proForma.baseYear + 5}</span>)
+            dari basis SPT T-1 (<span className="num font-medium text-slate-800">{proForma.baseYear}</span>)
+            menuju Tahun Penilaian T (<span className="num font-medium text-slate-800">{valuationYear}</span>).
           </p>
         </div>
 
@@ -167,13 +158,12 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
             disabled={project.stage1.historicalYears.length === 0}
             className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 disabled:opacity-50 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap"
           >
-            <Sparkles className="w-3.5 h-3.5" />
+            <SlidersHorizontal className="w-3.5 h-3.5" />
             Kalibrasi dari Historis &amp; KLU
           </button>
         </div>
       </div>
 
-      {/* Sub-Modul Navigation Strip */}
       <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
         <button
           type="button"
@@ -193,7 +183,7 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
               CAGR {revenueProjection.cagr5Year.baseCase.toFixed(2)}%
             </span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">
+          <div className="text-xs text-slate-500 mt-1">
             SEKI VII.1 Basis {revenueProjection.macroReferenceYear} &middot; 3 Skenario
           </div>
         </button>
@@ -216,7 +206,7 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
               Net {proFormaIncome.baseCase.avgNetMargin.toFixed(1)}%
             </span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-1">
+          <div className="text-xs text-slate-500 mt-1">
             GPM {proFormaIncome.baseCase.avgGrossMargin.toFixed(1)}% &middot; EBIT{' '}
             {proFormaIncome.baseCase.avgEbitMargin.toFixed(1)}% &middot; PPh{' '}
             {proFormaIncome.driversConfig.corporateTaxRate}%
@@ -238,7 +228,7 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
               3. Proyeksi Neraca &amp; FCFF
             </span>
             <span
-              className={`text-[11px] font-semibold num ${
+              className={`text-xs font-semibold num ${
                 bsAllBalanced ? 'text-emerald-700' : 'text-amber-700'
               }`}
             >
@@ -247,14 +237,13 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
                 : `Cek ${bsBalancedCount}/${bsAllYears.length}`}
             </span>
           </div>
-          <div className="text-[11px] text-slate-500 mt-1 num">
+          <div className="text-xs text-slate-500 mt-1 num">
             CCC {proFormaBalanceSheet.baseCase.avgCCC} hr &middot; DER Maks.{' '}
             {proFormaBalanceSheet.baseCase.maxDER.toFixed(2)}x &middot; Input DCF Tahap 4
           </div>
         </button>
       </div>
 
-      {/* SUB-TAB 1: PROYEKSI PENDAPATAN */}
       {activeSubTab === 'revenue' && (
         <div className="space-y-4">
           <RevenueProjectionSection
@@ -269,14 +258,12 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
               onClick={() => setActiveSubTab('income')}
               className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md inline-flex items-center gap-1.5"
             >
-              <span>Lanjut ke Proyeksi Laba Rugi Pro-Forma</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              Lanjut ke Proyeksi Laba Rugi Pro-Forma
             </button>
           </div>
         </div>
       )}
 
-      {/* SUB-TAB 2: PROYEKSI LABA RUGI PRO-FORMA */}
       {activeSubTab === 'income' && (
         <div className="space-y-4">
           <ProFormaIncomeSection
@@ -294,15 +281,14 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
               onClick={() => setActiveSubTab('revenue')}
               className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md"
             >
-              &larr; Kembali ke Proyeksi Pendapatan
+              Kembali ke Proyeksi Pendapatan
             </button>
             <button
               type="button"
               onClick={() => setActiveSubTab('balance_fcff')}
               className="px-4 py-2 text-xs font-semibold text-white bg-blue-700 hover:bg-blue-800 rounded-md inline-flex items-center gap-1.5"
             >
-              <span>Lanjut ke Proyeksi Neraca &amp; FCFF</span>
-              <ArrowRight className="w-3.5 h-3.5" />
+              Lanjut ke Proyeksi Neraca &amp; FCFF
             </button>
           </div>
         </div>
@@ -337,9 +323,9 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
                       <h3 className="text-sm font-semibold text-slate-900">
                         Jembatan Arus Kas Bebas (FCFF) &amp; Terminal Growth untuk Valuasi Tahap 4
                       </h3>
-                      <p className="text-[11px] text-slate-500">
-                        Otomatis menarik EBIT, Penyusutan, CapEx, dan ΔNWC dari Base Case Laba Rugi
-                        &amp; Neraca Pro-Forma.
+                      <p className="text-xs text-slate-500">
+                        Menarik EBIT, Penyusutan, CapEx, dan ΔNWC dari Base Case Laba Rugi &amp;
+                        Neraca Pro-Forma.
                       </p>
                     </div>
                   </div>
@@ -378,7 +364,7 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
                           }}
                           className="w-20 h-7 px-2 text-xs num font-semibold text-right border border-slate-300 rounded bg-white"
                         />
-                        <span className="text-[11px] text-slate-500">%</span>
+                        <span className="text-xs text-slate-500">%</span>
                       </div>
                     </div>
                     <input
@@ -392,7 +378,7 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
                       }
                       className="w-full h-1.5 accent-blue-700 cursor-pointer"
                     />
-                    <div className="flex justify-between text-[10px] text-slate-500">
+                    <div className="flex justify-between text-xs text-slate-500">
                       <span>Acuan PDB Jangka Panjang Indonesia: 3,5%–5,0%</span>
                       <span className="num">
                         PDB Sektor SEKI Basis {macroBenchmark.macroReferenceYear}:{' '}
@@ -405,7 +391,7 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
                     <div className="font-semibold text-slate-800">
                       Ringkasan Konsolidasi Base Case (Siap ke Tahap 4 DCF)
                     </div>
-                    <div className="text-[11px] text-slate-600 num">
+                    <div className="text-xs text-slate-600 num">
                       CAGR Pendapatan:{' '}
                       <span className="font-semibold text-slate-900">
                         {formatPct(proForma.projectedRevenueCagrPct)}
@@ -523,13 +509,12 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
                 </div>
               </div>
 
-              {/* Compact FCFF Table Ready for Stage 4 DCF */}
               <div className="bg-white border border-slate-200 rounded-lg overflow-hidden">
-                <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between">
-                  <h3 className="text-xs font-semibold text-slate-900 uppercase tracking-wide">
-                    Ringkasan Arus Kas Bebas (FCFF) — Input Langsung Valuasi DCF Tahap 4
+                <div className="px-4 py-3 border-b border-slate-200 bg-slate-50/70 flex items-center justify-between gap-2">
+                  <h3 className="text-sm font-semibold text-slate-900">
+                    Ringkasan Arus Kas Bebas (FCFF): Input Langsung Valuasi DCF Tahap 4
                   </h3>
-                  <span className="text-[11px] text-slate-500">
+                  <span className="text-xs text-slate-500">
                     FCFF = EBIT(1 &minus; t) + Penyusutan &minus; CapEx &minus; ΔNWC
                   </span>
                 </div>
@@ -544,7 +529,7 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
                             className="py-2.5 px-4 text-right font-medium num whitespace-nowrap"
                           >
                             {r.year}E{' '}
-                            <span className="text-slate-400 font-normal">
+                            <span className="text-slate-500 font-normal">
                               ({getRelativeYearTag(r.year)})
                             </span>
                           </th>
@@ -616,7 +601,7 @@ export const Stage3ProForma: React.FC<Stage3ProFormaProps> = ({
               onClick={() => setActiveSubTab('income')}
               className="px-3.5 py-2 text-xs font-medium text-slate-700 bg-white border border-slate-300 hover:bg-slate-50 rounded-md"
             >
-              &larr; Kembali ke Proyeksi Laba Rugi
+              Kembali ke Proyeksi Laba Rugi
             </button>
           </div>
         </div>

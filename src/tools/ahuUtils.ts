@@ -1,6 +1,12 @@
-import * as XLSX from 'xlsx';
+import {
+  buildStyledXlsxBlob,
+  XlsxCellSpec,
+  XlsxCellStyle,
+  XlsxMergeSpec,
+} from './styledXlsxWriter';
 import {
   AhuBeneficialOwnerSummary,
+  AhuHighlightRole,
   AhuLegalMetadata,
   AhuRelatedPartyBasis,
   AhuShareholderEntity,
@@ -372,9 +378,51 @@ export function computeSingleSourceTotals(
   };
 }
 
+export type ResolvedAhuHighlightKind = AhuHighlightRole | 'legacy' | null;
+
 /**
- * Ekspor Data Transaksi AHU ke file Excel (.xlsx) 100% lokal di browser menggunakan SheetJS (xlsx).
- * Mengikuti struktur 12 kolom sesuai format referensi:
+ * Menentukan peran sorotan otomatis dari selisih jumlah lembar saham (atau modal disetor bila lembar 0)
+ * antara Akta 1 (sebelum perubahan) dan Akta 2 (saat perubahan).
+ */
+export function inferAhuRowHighlightRoleFromDelta(
+  row: Pick<
+    AhuShareholderEntity,
+    'jumlah_saham_1' | 'jumlah_saham_2' | 'nilai_modal_1' | 'nilai_modal_2'
+  >
+): AhuHighlightRole | null {
+  const s1 = Number(row.jumlah_saham_1) || 0;
+  const s2 = Number(row.jumlah_saham_2) || 0;
+  if (s2 < s1) return 'menyerahkan';
+  if (s2 > s1) return 'menerima';
+  const m1 = Number(row.nilai_modal_1) || 0;
+  const m2 = Number(row.nilai_modal_2) || 0;
+  if (m2 < m1) return 'menyerahkan';
+  if (m2 > m1) return 'menerima';
+  return null;
+}
+
+/**
+ * Menyelesaikan status sorotan aktif baris pemegang saham AHU dengan kompatibilitas penuh
+ * terhadap data tersimpan lama yang hanya memiliki `isHighlighted: true`.
+ */
+export function resolveAhuRowHighlightKind(
+  row: Pick<
+    AhuShareholderEntity,
+    'isHighlighted' | 'highlightRole' | 'jumlah_saham_1' | 'jumlah_saham_2' | 'nilai_modal_1' | 'nilai_modal_2'
+  >
+): ResolvedAhuHighlightKind {
+  if (row.highlightRole === 'menyerahkan' || row.highlightRole === 'menerima') {
+    return row.highlightRole;
+  }
+  if (!row.isHighlighted) return null;
+  return inferAhuRowHighlightRoleFromDelta(row) ?? 'legacy';
+}
+
+/**
+ * Ekspor Data Transaksi AHU ke file Excel (.xlsx) 100% lokal di browser dengan styling penuh
+ * (border grid penuh, merge header bertingkat, warna sorotan Menyerahkan/Menerima, format angka,
+ * serta auto-width dan auto-height).
+ * Struktur 12 kolom:
  * No | Nama Pemegang Saham | Alamat | NPWP |
  * Akta 1 (sebelum perubahan): Jabatan | Jml Saham (Lembar) | Modal Disetor (Rp) | % |
  * Akta 2 (saat perubahan):    Jabatan | Jml Saham (Lembar) | Modal Disetor (Rp) | %
@@ -395,59 +443,110 @@ export function exportAhuToXlsxBlob(
     buildAktaHeaderLabel(ahuData.nomorAkta2, ahuData.tanggalAkta2, 2)
   );
 
-  const aoa: Array<Array<string | number | null>> = [
+  const titleStyle: XlsxCellStyle = {
+    fontName: 'Arial',
+    fontSize: 12,
+    bold: true,
+    horizontal: 'center',
+    vertical: 'center',
+    border: 'none',
+  };
+
+  const headerBase: XlsxCellStyle = {
+    fontName: 'Arial',
+    fontSize: 9.5,
+    bold: true,
+    fontColor: '000000',
+    fillColor: 'F1F5F9',
+    border: 'all',
+    horizontal: 'center',
+    vertical: 'center',
+    wrapText: true,
+  };
+
+  const headerAkta1: XlsxCellStyle = {
+    ...headerBase,
+    fillColor: 'EFF6FF',
+  };
+
+  const headerAkta2: XlsxCellStyle = {
+    ...headerBase,
+    fillColor: 'ECFDF5',
+  };
+
+  const sheetRows: Array<Array<XlsxCellSpec | null>> = [
     // Row 1 (r=0): Judul
-    [tableTitle, null, null, null, null, null, null, null, null, null, null, null],
-    // Row 2 (r=1): Baris kosong
+    [{ value: tableTitle, style: titleStyle }],
+    // Row 2 (r=1): Spasi
     [],
     // Row 3 (r=2): Header tingkat 1
     [
-      'No',
-      'Nama Pemegang Saham',
-      'Alamat',
-      'NPWP',
-      akta1GroupTitle,
+      { value: 'No', style: headerBase },
+      { value: 'Nama Pemegang Saham', style: headerBase },
+      { value: 'Alamat', style: headerBase },
+      { value: 'NPWP', style: headerBase },
+      { value: akta1GroupTitle, style: headerAkta1 },
       null,
       null,
       null,
-      akta2GroupTitle,
+      { value: akta2GroupTitle, style: headerAkta2 },
       null,
       null,
       null,
     ],
-    // Row 4 (r=3): Header tingkat 2 (Tanggal akta format dd mmmm yyyy)
+    // Row 4 (r=3): Header tingkat 2 (Tanggal akta)
     [
       null,
       null,
       null,
       null,
-      akta1DateDisplay,
+      { value: akta1DateDisplay, style: headerAkta1 },
       null,
       null,
       null,
-      akta2DateDisplay,
+      { value: akta2DateDisplay, style: headerAkta2 },
       null,
       null,
       null,
     ],
-    // Row 5 (r=4): Header tingkat 3 (Sub-kolom per akta)
+    // Row 5 (r=4): Header tingkat 3 (Sub-kolom)
     [
       null,
       null,
       null,
       null,
-      'Jabatan',
-      'Jml Saham (Lembar)',
-      'Modal Disetor (Rp)',
-      '%',
-      'Jabatan',
-      'Jml Saham (Lembar)',
-      'Modal Disetor (Rp)',
-      '%',
+      { value: 'Jabatan', style: headerBase },
+      { value: 'Jml Saham\n(Lembar)', style: headerBase },
+      { value: 'Modal Disetor\n(Rp)', style: headerBase },
+      { value: '%', style: headerBase },
+      { value: 'Jabatan', style: headerBase },
+      { value: 'Jml Saham\n(Lembar)', style: headerBase },
+      { value: 'Modal Disetor\n(Rp)', style: headerBase },
+      { value: '%', style: headerBase },
     ],
   ];
 
   rows.forEach((item, idx) => {
+    const highlightKind = resolveAhuRowHighlightKind(item);
+    const fillColor =
+      highlightKind === 'menyerahkan'
+        ? 'FEE2E2'
+        : highlightKind === 'menerima'
+          ? 'DCFCE7'
+          : highlightKind === 'legacy'
+            ? 'FEF3C7'
+            : undefined;
+
+    const baseCell: XlsxCellStyle = {
+      fontName: 'Arial',
+      fontSize: 9.5,
+      fontColor: '000000',
+      fillColor,
+      border: 'all',
+      vertical: 'center',
+      wrapText: true,
+    };
+
     const s1 =
       item.jumlah_saham_1 !== '' && Number(item.jumlah_saham_1) > 0
         ? Number(item.jumlah_saham_1)
@@ -470,41 +569,71 @@ export function exportAhuToXlsxBlob(
     const rawP2 = parseAhuPercentageNumber(item.persentase_2);
     const p2 = rawP2 > 0 ? Math.round(rawP2 * 100) / 10000 : null;
 
-    aoa.push([
-      idx + 1,
-      item.nama_pemegang_saham || '',
-      item.alamat || '',
-      item.npwp ? String(item.npwp) : '',
-      (item.jabatan_1 || '').trim(),
-      s1,
-      m1,
-      p1,
-      (item.jabatan_2 || '').trim(),
-      s2,
-      m2,
-      p2,
+    sheetRows.push([
+      { value: idx + 1, style: { ...baseCell, horizontal: 'center', numFmt: '0' } },
+      { value: item.nama_pemegang_saham || '', style: { ...baseCell, horizontal: 'left' } },
+      { value: item.alamat || '', style: { ...baseCell, horizontal: 'left' } },
+      {
+        value: item.npwp ? String(item.npwp) : '',
+        style: { ...baseCell, horizontal: 'center', numFmt: '@' },
+      },
+      { value: (item.jabatan_1 || '').trim(), style: { ...baseCell, horizontal: 'left' } },
+      { value: s1, style: { ...baseCell, horizontal: 'right', numFmt: '#,##0' } },
+      { value: m1, style: { ...baseCell, horizontal: 'right', numFmt: '#,##0' } },
+      { value: p1, style: { ...baseCell, horizontal: 'center', numFmt: '0.00%' } },
+      { value: (item.jabatan_2 || '').trim(), style: { ...baseCell, horizontal: 'left' } },
+      { value: s2, style: { ...baseCell, horizontal: 'right', numFmt: '#,##0' } },
+      { value: m2, style: { ...baseCell, horizontal: 'right', numFmt: '#,##0' } },
+      { value: p2, style: { ...baseCell, horizontal: 'center', numFmt: '0.00%' } },
     ]);
   });
 
-  // Baris Total (kolom Jabatan dikosongkan / tidak dijumlahkan sebagai angka)
-  const totalRowIdx = aoa.length;
-  aoa.push([
-    'Total',
+  const totalRowIdx = sheetRows.length;
+  const totalBase: XlsxCellStyle = {
+    fontName: 'Arial',
+    fontSize: 9.5,
+    bold: true,
+    fontColor: '000000',
+    fillColor: 'F1F5F9',
+    border: 'all',
+    vertical: 'center',
+    wrapText: true,
+  };
+
+  sheetRows.push([
+    { value: 'Total', style: { ...totalBase, horizontal: 'center' } },
     null,
     null,
     null,
-    '',
-    totals.totalSaham1 > 0 ? totals.totalSaham1 : null,
-    totals.totalModal1 > 0 ? totals.totalModal1 : null,
-    totals.totalPersen1 > 0 ? Math.round(totals.totalPersen1 * 100) / 10000 : null,
-    '',
-    totals.totalSaham2 > 0 ? totals.totalSaham2 : null,
-    totals.totalModal2 > 0 ? totals.totalModal2 : null,
-    totals.totalPersen2 > 0 ? Math.round(totals.totalPersen2 * 100) / 10000 : null,
+    { value: '', style: { ...totalBase, horizontal: 'left' } },
+    {
+      value: totals.totalSaham1 > 0 ? totals.totalSaham1 : null,
+      style: { ...totalBase, horizontal: 'right', numFmt: '#,##0' },
+    },
+    {
+      value: totals.totalModal1 > 0 ? totals.totalModal1 : null,
+      style: { ...totalBase, horizontal: 'right', numFmt: '#,##0' },
+    },
+    {
+      value: totals.totalPersen1 > 0 ? Math.round(totals.totalPersen1 * 100) / 10000 : null,
+      style: { ...totalBase, horizontal: 'center', numFmt: '0.00%' },
+    },
+    { value: '', style: { ...totalBase, horizontal: 'left' } },
+    {
+      value: totals.totalSaham2 > 0 ? totals.totalSaham2 : null,
+      style: { ...totalBase, horizontal: 'right', numFmt: '#,##0' },
+    },
+    {
+      value: totals.totalModal2 > 0 ? totals.totalModal2 : null,
+      style: { ...totalBase, horizontal: 'right', numFmt: '#,##0' },
+    },
+    {
+      value: totals.totalPersen2 > 0 ? Math.round(totals.totalPersen2 * 100) / 10000 : null,
+      style: { ...totalBase, horizontal: 'center', numFmt: '0.00%' },
+    },
   ]);
 
-  const ws = XLSX.utils.aoa_to_sheet(aoa);
-  ws['!merges'] = [
+  const merges: XlsxMergeSpec[] = [
     { s: { r: 0, c: 0 }, e: { r: 0, c: 11 } }, // Title A1:L1
     { s: { r: 2, c: 0 }, e: { r: 4, c: 0 } }, // No A3:A5
     { s: { r: 2, c: 1 }, e: { r: 4, c: 1 } }, // Nama Pemegang Saham B3:B5
@@ -517,45 +646,37 @@ export function exportAhuToXlsxBlob(
     { s: { r: totalRowIdx, c: 0 }, e: { r: totalRowIdx, c: 3 } }, // Total A..D
   ];
 
-  ws['!cols'] = [
-    { wch: 6 }, // No
-    { wch: 24 }, // Nama Pemegang Saham
-    { wch: 28 }, // Alamat
-    { wch: 22 }, // NPWP
-    { wch: 18 }, // Jabatan Akta 1
-    { wch: 16 }, // Jml Saham Akta 1
-    { wch: 20 }, // Modal Disetor Akta 1
-    { wch: 12 }, // % Akta 1
-    { wch: 18 }, // Jabatan Akta 2
-    { wch: 16 }, // Jml Saham Akta 2
-    { wch: 20 }, // Modal Disetor Akta 2
-    { wch: 12 }, // % Akta 2
-  ];
-
-  // Format angka bulat (#,##0), persentase (0.00%), dan NPWP sebagai teks (@)
-  for (let r = 5; r <= totalRowIdx; r++) {
-    const npwpCell = ws[XLSX.utils.encode_cell({ r, c: 3 })];
-    if (npwpCell && r < totalRowIdx) {
-      npwpCell.t = 's';
-      npwpCell.z = '@';
-    }
-    for (const c of [5, 6, 9, 10]) {
-      const cell = ws[XLSX.utils.encode_cell({ r, c })];
-      if (cell && typeof cell.v === 'number') {
-        cell.z = '#,##0';
-      }
-    }
-    for (const c of [7, 11]) {
-      const cell = ws[XLSX.utils.encode_cell({ r, c })];
-      if (cell && typeof cell.v === 'number') {
-        cell.z = '0.00%';
-      }
-    }
-  }
-
-  const wb = XLSX.utils.book_new();
-  XLSX.utils.book_append_sheet(wb, ws, 'Data Transaksi AHU');
-  const wbout = XLSX.write(wb, { bookType: 'xlsx', type: 'array' });
+  const blob = buildStyledXlsxBlob([
+    {
+      name: 'Data Transaksi AHU',
+      rows: sheetRows,
+      merges,
+      colWidths: [
+        { fixed: 6 }, // No
+        { min: 22, max: 32 }, // Nama Pemegang Saham
+        { min: 26, max: 42 }, // Alamat
+        { min: 22, max: 26 }, // NPWP
+        { min: 15, max: 22 }, // Jabatan Akta 1
+        { min: 16, max: 22 }, // Jml Saham Akta 1
+        { min: 20, max: 26 }, // Modal Disetor Akta 1
+        { min: 11, max: 14 }, // % Akta 1
+        { min: 15, max: 22 }, // Jabatan Akta 2
+        { min: 16, max: 22 }, // Jml Saham Akta 2
+        { min: 20, max: 26 }, // Modal Disetor Akta 2
+        { min: 11, max: 14 }, // % Akta 2
+      ],
+      rowHeights: {
+        0: 26,
+        1: 8,
+        2: 22,
+        3: 20,
+        4: 32,
+        [totalRowIdx]: 24,
+      },
+      orientation: 'landscape',
+      defaultFontSize: 9.5,
+    },
+  ]);
 
   const safeCompany = (companyName || 'Perusahaan')
     .replace(/[^a-zA-Z0-9_-]/g, '_')
@@ -569,9 +690,7 @@ export function exportAhuToXlsxBlob(
   ).padStart(2, '0')}${String(now.getSeconds()).padStart(2, '0')}`;
 
   return {
-    blob: new Blob([wbout], {
-      type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
-    }),
+    blob,
     filename: `Data_AHU_${safeCompany || 'Perusahaan'}_${timestamp}.xlsx`,
   };
 }
@@ -602,9 +721,18 @@ export function buildAhuPrintableHtml(
   const totals = computeSingleSourceTotals(rows, akta1GroupTitle, akta2GroupTitle);
 
   const bodyRowsHtml = rows
-    .map(
-      (item, idx) => `
-      <tr${item.isHighlighted ? ' class="highlight-row"' : ''}>
+    .map((item, idx) => {
+      const highlightKind = resolveAhuRowHighlightKind(item);
+      const rowClass =
+        highlightKind === 'menyerahkan'
+          ? ' class="highlight-menyerahkan"'
+          : highlightKind === 'menerima'
+            ? ' class="highlight-menerima"'
+            : highlightKind === 'legacy'
+              ? ' class="highlight-row"'
+              : '';
+      return `
+      <tr${rowClass}>
         <td class="num center">${idx + 1}</td>
         <td class="left">${escapeHtml(item.nama_pemegang_saham || '')}</td>
         <td class="left">${escapeHtml(item.alamat || '')}</td>
@@ -617,8 +745,8 @@ export function buildAhuPrintableHtml(
         <td class="right num">${escapeHtml(formatAhuInt(item.jumlah_saham_2))}</td>
         <td class="right num">${escapeHtml(formatAhuInt(item.nilai_modal_2))}</td>
         <td class="right num">${escapeHtml(formatAhuPctDisplay(item.persentase_2))}</td>
-      </tr>`
-    )
+      </tr>`;
+    })
     .join('');
 
   return `<!DOCTYPE html>
@@ -666,8 +794,21 @@ export function buildAhuPrintableHtml(
     .right { text-align: right; }
     .num { font-variant-numeric: tabular-nums; }
     .mono { font-family: 'Courier New', Courier, monospace; font-size: 8.5pt; }
+    tr.highlight-menyerahkan td {
+      background: #fee2e2 !important;
+      color: #000 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
+    tr.highlight-menerima td {
+      background: #dcfce7 !important;
+      color: #000 !important;
+      -webkit-print-color-adjust: exact !important;
+      print-color-adjust: exact !important;
+    }
     tr.highlight-row td {
       background: #fef3c7 !important;
+      color: #000 !important;
       -webkit-print-color-adjust: exact !important;
       print-color-adjust: exact !important;
     }
@@ -736,6 +877,7 @@ export interface LpnAhuTableRow {
   modal2: string;
   persen2: string;
   isHighlighted: boolean;
+  highlightRole: ResolvedAhuHighlightKind;
 }
 
 export interface LpnAhuTableModel {
@@ -795,21 +937,25 @@ export function buildLpnAhuTableModel(
     akta1DateDisplay,
     akta2GroupTitle,
     akta2DateDisplay,
-    rows: validRows.map((item, idx) => ({
-      no: idx + 1,
-      nama: (item.nama_pemegang_saham || '').trim(),
-      alamat: (item.alamat || '').trim(),
-      npwp: (item.npwp || '').trim(),
-      jabatan1: (item.jabatan_1 || '').trim(),
-      saham1: formatAhuInt(item.jumlah_saham_1),
-      modal1: formatAhuInt(item.nilai_modal_1),
-      persen1: formatAhuPctDisplay(item.persentase_1),
-      jabatan2: (item.jabatan_2 || '').trim(),
-      saham2: formatAhuInt(item.jumlah_saham_2),
-      modal2: formatAhuInt(item.nilai_modal_2),
-      persen2: formatAhuPctDisplay(item.persentase_2),
-      isHighlighted: Boolean(item.isHighlighted),
-    })),
+    rows: validRows.map((item, idx) => {
+      const highlightRole = resolveAhuRowHighlightKind(item);
+      return {
+        no: idx + 1,
+        nama: (item.nama_pemegang_saham || '').trim(),
+        alamat: (item.alamat || '').trim(),
+        npwp: (item.npwp || '').trim(),
+        jabatan1: (item.jabatan_1 || '').trim(),
+        saham1: formatAhuInt(item.jumlah_saham_1),
+        modal1: formatAhuInt(item.nilai_modal_1),
+        persen1: formatAhuPctDisplay(item.persentase_1),
+        jabatan2: (item.jabatan_2 || '').trim(),
+        saham2: formatAhuInt(item.jumlah_saham_2),
+        modal2: formatAhuInt(item.nilai_modal_2),
+        persen2: formatAhuPctDisplay(item.persentase_2),
+        isHighlighted: highlightRole !== null,
+        highlightRole,
+      };
+    }),
     totalSaham1: formatAhuInt(totals.totalSaham1),
     totalModal1: formatAhuInt(totals.totalModal1),
     totalPersen1: formatAhuPctDisplay(totals.totalPersen1),
@@ -2315,6 +2461,7 @@ export function buildAhuTransactionDataFromDeedSelection(params: {
       nilai_modal_2: '',
       persentase_2: '',
       isHighlighted: false,
+      highlightRole: null,
     };
 
     orderKeys.push(rowKey);
@@ -2415,17 +2562,15 @@ export function buildAhuTransactionDataFromDeedSelection(params: {
   const hasBothDeedData = Boolean(akta1Deed && akta2Deed);
 
   const finalizedRows = mergedRows.map((r, idx) => {
-    const s1 = Number(r.jumlah_saham_1) || 0;
-    const s2 = Number(r.jumlah_saham_2) || 0;
-    const m1 = Number(r.nilai_modal_1) || 0;
-    const m2 = Number(r.nilai_modal_2) || 0;
-    const changed = hasBothDeedData && (s1 !== s2 || (totalSaham1 === 0 && totalSaham2 === 0 && m1 !== m2));
+    const inferredRole = hasBothDeedData ? inferAhuRowHighlightRoleFromDelta(r) : null;
+    const nextRole = autoHighlightChangedRows ? inferredRole : (r.highlightRole ?? null);
 
     return {
       ...r,
       persentase_1: pcts1[idx] !== '' ? pcts1[idx] : r.persentase_1,
       persentase_2: pcts2[idx] !== '' ? pcts2[idx] : r.persentase_2,
-      isHighlighted: autoHighlightChangedRows ? changed : Boolean(r.isHighlighted),
+      isHighlighted: autoHighlightChangedRows ? nextRole !== null : Boolean(r.isHighlighted),
+      highlightRole: nextRole,
     };
   });
 

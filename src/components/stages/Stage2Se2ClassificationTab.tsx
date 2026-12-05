@@ -212,14 +212,13 @@ export const Stage2Se2ClassificationTab: React.FC<Stage2Se2ClassificationTabProp
             <div className="flex items-center gap-2">
               <Compass className="w-4 h-4 text-blue-700 shrink-0" />
               <h2 className="text-sm font-semibold text-slate-900">
-                Pemetaan Kategori &amp; Kondisi Penilaian Bisnis &mdash; Lampiran{' '}
-                {SE2_PJ_2026_META.regulationNumber}
+                Pemetaan Kategori &amp; Kondisi Penilaian Bisnis (Lampiran{' '}
+                {SE2_PJ_2026_META.regulationNumber})
               </h2>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              {SE2_PJ_2026_META.scopeLabel} ({SE2_PJ_2026_META.regulationDate}). Pemetaan ini
-              bersifat administratif &amp; dokumentasi KKPn dan tidak mengubah rumus perhitungan
-              WACC, Pro-Forma, Valuasi, maupun PPh.
+              {SE2_PJ_2026_META.scopeLabel} ({SE2_PJ_2026_META.regulationDate}). Dokumentasi KKPn
+              ini tidak mengubah rumus WACC, Pro-Forma, Valuasi, maupun PPh.
             </p>
           </div>
 
@@ -258,7 +257,7 @@ export const Stage2Se2ClassificationTab: React.FC<Stage2Se2ClassificationTabProp
                     >
                       {cat.code}
                     </span>
-                    <span className="text-[11px] text-slate-500 num">
+                    <span className="text-xs text-slate-500 num">
                       Kondisi 1&ndash;{cat.conditionCount}
                     </span>
                   </div>
@@ -269,7 +268,7 @@ export const Stage2Se2ClassificationTab: React.FC<Stage2Se2ClassificationTabProp
                   >
                     {cat.title}
                   </div>
-                  <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+                  <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                     {cat.scopeDescription}
                   </p>
                 </button>
@@ -295,8 +294,7 @@ export const Stage2Se2ClassificationTab: React.FC<Stage2Se2ClassificationTabProp
             >
               {activeCategoryConditions.map((cond) => (
                 <option key={cond.id} value={cond.conditionNumber}>
-                  Kondisi {cond.conditionNumber} &rarr; {cond.recommendedApproach} —{' '}
-                  {cond.shortDescription}
+                  Kondisi {cond.conditionNumber}: {cond.recommendedApproach} ({cond.shortDescription})
                 </option>
               ))}
             </select>
@@ -320,11 +318,11 @@ export const Stage2Se2ClassificationTab: React.FC<Stage2Se2ClassificationTabProp
                       <span className="font-semibold text-slate-900">
                         Kondisi {cond.conditionNumber}
                       </span>
-                      <span className="text-slate-400 mx-1.5">&middot;</span>
+                      <span className="text-slate-500 mx-1.5">&middot;</span>
                       <span className="text-slate-600">{cond.shortDescription}</span>
                     </div>
                     <span
-                      className={`text-[11px] font-semibold whitespace-nowrap shrink-0 ${approachToneClasses(
+                      className={`text-xs font-semibold whitespace-nowrap shrink-0 ${approachToneClasses(
                         cond.recommendedApproach
                       )}`}
                     >
@@ -340,7 +338,7 @@ export const Stage2Se2ClassificationTab: React.FC<Stage2Se2ClassificationTabProp
           <div className="lg:col-span-6 bg-slate-50 border border-slate-200 rounded-md p-4 space-y-4">
             <div className="flex flex-wrap items-start justify-between gap-3 pb-3 border-b border-slate-200">
               <div>
-                <div className="text-[11px] font-medium text-slate-500">
+                <div className="text-xs font-medium text-slate-500">
                   Pendekatan Penilaian Menurut Matriks SE-2/PJ/2026
                 </div>
                 <div
@@ -350,7 +348,7 @@ export const Stage2Se2ClassificationTab: React.FC<Stage2Se2ClassificationTabProp
                 >
                   {activeCondition.recommendedApproach}
                 </div>
-                <div className="text-[11px] text-slate-500 mt-0.5">
+                <div className="text-xs text-slate-500 mt-0.5">
                   {activeCondition.title} &middot; {summary.category.title}
                 </div>
               </div>
@@ -358,7 +356,7 @@ export const Stage2Se2ClassificationTab: React.FC<Stage2Se2ClassificationTabProp
               <div className="min-w-[190px]">
                 <label
                   htmlFor="se2-selected-approach"
-                  className="block text-[11px] font-medium text-slate-600 mb-1"
+                  className="block text-xs font-medium text-slate-600 mb-1"
                 >
                   Pendekatan Terpilih di KKPn
                 </label>
@@ -378,7 +376,7 @@ export const Stage2Se2ClassificationTab: React.FC<Stage2Se2ClassificationTabProp
             </div>
 
             {!summary.approachAlignedWithMatrix && (
-              <div className="p-2.5 bg-amber-50 border border-amber-200 rounded text-[11px] text-amber-900 flex items-start gap-2">
+              <div className="p-2.5 bg-amber-50 border border-amber-200 rounded text-xs text-amber-900 flex items-start gap-2">
                 <AlertTriangle className="w-3.5 h-3.5 text-amber-700 shrink-0 mt-0.5" />
                 <span>
                   Pendekatan terpilih di KKPn (<strong>{se2State.selectedApproach}</strong>) berbeda
@@ -414,9 +412,9 @@ export const Stage2Se2ClassificationTab: React.FC<Stage2Se2ClassificationTabProp
               </h2>
             </div>
             <p className="text-xs text-slate-500 mt-1">
-              Centang data yang telah tersedia untuk mendukung{' '}
-              <span className="font-medium text-slate-700">{se2State.selectedApproach}</span>.
-              Status kelengkapan tersimpan lokal dan diteruskan ke KKPn serta Draf Laporan Tahap 6.
+              Centang data yang tersedia untuk{' '}
+              <span className="font-medium text-slate-700">{se2State.selectedApproach}</span>; status
+              kelengkapan diteruskan ke KKPn dan Tahap 6.
             </p>
           </div>
 
@@ -460,9 +458,9 @@ export const Stage2Se2ClassificationTab: React.FC<Stage2Se2ClassificationTabProp
                 <div className="flex items-start justify-between gap-2 pb-2 border-b border-slate-200">
                   <div>
                     <h3 className="text-xs font-semibold text-slate-900">{grp.title}</h3>
-                    <p className="text-[11px] text-slate-500 mt-0.5">{grp.subtitle}</p>
+                    <p className="text-xs text-slate-500 mt-0.5">{grp.subtitle}</p>
                   </div>
-                  <span className="text-[11px] num font-semibold text-slate-700 whitespace-nowrap">
+                  <span className="text-xs num font-semibold text-slate-700 whitespace-nowrap">
                     {checkedInGroup}/{items.length}
                   </span>
                 </div>
@@ -495,8 +493,8 @@ export const Stage2Se2ClassificationTab: React.FC<Stage2Se2ClassificationTabProp
                           </span>
                           {autoSource && (
                             <div
-                              className={`text-[10px] mt-0.5 ${
-                                autoAvailable ? 'text-emerald-700' : 'text-slate-400'
+                              className={`text-xs mt-0.5 ${
+                                autoAvailable ? 'text-emerald-700' : 'text-slate-500'
                               }`}
                             >
                               {autoAvailable
@@ -552,11 +550,11 @@ export const Stage2Se2ClassificationTab: React.FC<Stage2Se2ClassificationTabProp
                 </div>
               ) : (
                 <div className="space-y-1.5 text-slate-700">
-                  <div className="text-[11px] font-medium text-amber-800">
+                  <div className="text-xs font-medium text-amber-800">
                     Data yang belum dicentang tersedia ({summary.totalItems - summary.checkedCount}{' '}
                     item):
                   </div>
-                  <ul className="list-disc pl-4 space-y-1 text-[11px] text-slate-600">
+                  <ul className="list-disc pl-4 space-y-1 text-xs text-slate-600">
                     {[
                       ...summary.missingByGroup.macro.map((x) => `[Makro] ${x}`),
                       ...summary.missingByGroup.industry.map((x) => `[Industri] ${x}`),
@@ -575,10 +573,9 @@ export const Stage2Se2ClassificationTab: React.FC<Stage2Se2ClassificationTabProp
             <label htmlFor="se2-admin-notes" className="block text-xs font-semibold text-slate-800">
               Catatan Penilai atas Pemilihan Kategori/Kondisi &amp; Ketersediaan Data
             </label>
-            <p className="text-[11px] text-slate-500">
-              Catat sumber akta pendirian, status ketersediaan proyeksi/pembanding/rincian aset,
-              atau pertimbangan khusus lainnya. Catatan ini otomatis terbawa ke dokumentasi KKPn
-              Tahap 2 dan Bab V Draf Laporan Tahap 6.
+            <p className="text-xs text-slate-500">
+              Catat sumber akta pendirian, status ketersediaan data, atau pertimbangan khusus untuk
+              KKPn Tahap 2 dan Bab V LPn.
             </p>
             <textarea
               id="se2-admin-notes"

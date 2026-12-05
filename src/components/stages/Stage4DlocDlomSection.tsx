@@ -83,7 +83,7 @@ const SyncedSlider: React.FC<SyncedSliderProps> = ({
             }}
             className="w-20 h-7 px-2 text-xs num font-semibold text-right border border-slate-300 rounded bg-white focus:outline-none focus:ring-2 focus:ring-blue-600 disabled:bg-slate-100"
           />
-          <span className="text-[11px] text-slate-500">%</span>
+          <span className="text-xs text-slate-500">%</span>
         </div>
       </div>
       <input
@@ -99,7 +99,7 @@ const SyncedSlider: React.FC<SyncedSliderProps> = ({
         }}
         className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-700"
       />
-      {helper && <p className="text-[11px] text-slate-500">{helper}</p>}
+      {helper && <p className="text-xs text-slate-500">{helper}</p>}
     </div>
   );
 };
@@ -188,7 +188,7 @@ export const Stage4DlocDlomSection: React.FC<Stage4DlocDlomSectionProps> = ({
       <div className="bg-white border border-slate-200 rounded-lg p-5 space-y-4">
         <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
           <div>
-            <span className="text-[11px] font-semibold uppercase tracking-wider text-blue-700">
+            <span className="text-xs font-semibold text-blue-700">
               Bagian 4B · Penyesuaian DLOC &amp; DLOM (Sesudah Indikasi Nilai Dasar 4A)
             </span>
             <h3 className="text-base font-bold text-slate-900 mt-0.5">
@@ -220,20 +220,19 @@ export const Stage4DlocDlomSection: React.FC<Stage4DlocDlomSectionProps> = ({
           </div>
         </div>
 
-        {/* Share Structure Synced Banner */}
         <div className="grid grid-cols-1 md:grid-cols-4 gap-3 pt-3 border-t border-slate-100">
           <div className="p-3 rounded-md bg-slate-50 border border-slate-200">
-            <div className="text-[11px] text-slate-500">Saham Dialihkan (Identitas WP)</div>
+            <div className="text-xs text-slate-500">Saham Dialihkan (Identitas WP)</div>
             <div className="text-sm font-bold text-slate-900 num mt-0.5 whitespace-nowrap">
               {formatNumber(waterfall.sharesTransferred)} / {formatNumber(waterfall.totalShares)} lbr
             </div>
-            <div className="text-[11px] text-blue-700 font-medium num">
+            <div className="text-xs text-blue-700 font-medium num">
               Porsi: {formatPct(waterfall.ownershipPct)} ({waterfall.ownershipPct < 50 ? 'Minoritas' : 'Mayoritas'})
             </div>
           </div>
 
           <div className="p-3 rounded-md bg-slate-50 border border-slate-200">
-            <label className="block text-[11px] text-slate-500 mb-1">
+            <label className="block text-xs text-slate-500 mb-1">
               Jenis Perusahaan (Status Badan: {project.metadata.legalEntityType})
             </label>
             <select
@@ -246,13 +245,13 @@ export const Stage4DlocDlomSection: React.FC<Stage4DlocDlomSectionProps> = ({
               }
               className="w-full h-8 px-2 text-xs font-medium border border-slate-300 rounded bg-white text-slate-900"
             >
-              <option value="Non Terbuka (Ttp)">1 — Non Terbuka (Ttp)</option>
-              <option value="Terbuka (Tbk)">2 — Terbuka (Tbk)</option>
+              <option value="Non Terbuka (Ttp)">1. Non Terbuka (Ttp)</option>
+              <option value="Terbuka (Tbk)">2. Terbuka (Tbk)</option>
             </select>
           </div>
 
           <div className="p-3 rounded-md bg-slate-50 border border-slate-200">
-            <label className="block text-[11px] text-slate-500 mb-1">
+            <label className="block text-xs text-slate-500 mb-1">
               Status Kepemilikan Dinilai
             </label>
             <select
@@ -270,13 +269,13 @@ export const Stage4DlocDlomSection: React.FC<Stage4DlocDlomSectionProps> = ({
               }}
               className="w-full h-8 px-2 text-xs font-medium border border-slate-300 rounded bg-white text-slate-900"
             >
-              <option value="Minoritas">B — Minoritas (&lt; 50%)</option>
-              <option value="Mayoritas">A — Mayoritas (≥ 50%)</option>
+              <option value="Minoritas">B. Minoritas (&lt; 50%)</option>
+              <option value="Mayoritas">A. Mayoritas (≥ 50%)</option>
             </select>
           </div>
 
           <div className="p-3 rounded-md bg-slate-50 border border-slate-200">
-            <label className="block text-[11px] text-slate-500 mb-1">
+            <label className="block text-xs text-slate-500 mb-1">
               Tingkat Pengendalian
             </label>
             <select
@@ -525,7 +524,7 @@ export const Stage4DlocDlomSection: React.FC<Stage4DlocDlomSectionProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              1. Kuesioner DLOC — 5 Faktor ({dlocResult.nilaiDlocFinalPct.toFixed(2)}%)
+              1. Kuesioner DLOC: 5 Faktor ({dlocResult.nilaiDlocFinalPct.toFixed(2)}%)
             </button>
             <button
               type="button"
@@ -536,7 +535,7 @@ export const Stage4DlocDlomSection: React.FC<Stage4DlocDlomSectionProps> = ({
                   : 'text-slate-600 hover:text-slate-900'
               }`}
             >
-              2. Kuesioner DLOM — 10 Faktor ({dlomResult.nilaiDlomFinalPct.toFixed(2)}%)
+              2. Kuesioner DLOM: 10 Faktor ({dlomResult.nilaiDlomFinalPct.toFixed(2)}%)
             </button>
           </div>
 
@@ -675,7 +674,7 @@ export const Stage4DlocDlomSection: React.FC<Stage4DlocDlomSectionProps> = ({
                   {dlocResult.rangeMaxPct}% − {dlocResult.rangeMinPct}%) ={' '}
                   <strong className="text-blue-700">{dlocResult.nilaiDlocFinalPct.toFixed(2)}%</strong>
                 </div>
-                <p className="text-[11px] text-slate-500 pt-1">{dlocResult.justifikasiPenilai}</p>
+                <p className="text-xs text-slate-500 pt-1">{dlocResult.justifikasiPenilai}</p>
               </div>
             </div>
           </div>
@@ -782,7 +781,7 @@ export const Stage4DlocDlomSection: React.FC<Stage4DlocDlomSectionProps> = ({
                   {dlomResult.rangeMaxPct}% − {dlomResult.rangeMinPct}%) ={' '}
                   <strong className="text-blue-700">{dlomResult.nilaiDlomFinalPct.toFixed(2)}%</strong>
                 </div>
-                <p className="text-[11px] text-slate-500 pt-1">{dlomResult.justifikasiPenilai}</p>
+                <p className="text-xs text-slate-500 pt-1">{dlomResult.justifikasiPenilai}</p>
               </div>
             </div>
           </div>
@@ -862,7 +861,7 @@ export const Stage4DlocDlomSection: React.FC<Stage4DlocDlomSectionProps> = ({
                 <tr>
                   <td className="py-2.5 px-4 text-center font-semibold text-slate-500">1</td>
                   <td className="py-2.5 px-4 font-semibold text-slate-900">
-                    Indikasi Nilai Ekuitas 100% — Sebelum Diskon ({baseApproachLabel})
+                    Indikasi Nilai Ekuitas 100% (Sebelum Diskon, {baseApproachLabel})
                   </td>
                   <td className="py-2.5 px-4 text-right num text-slate-600">100,00%</td>
                   <td className="py-2.5 px-4 text-right num font-bold text-slate-900 whitespace-nowrap">
@@ -872,18 +871,18 @@ export const Stage4DlocDlomSection: React.FC<Stage4DlocDlomSectionProps> = ({
                 <tr>
                   <td className="py-2.5 px-4 text-center font-semibold text-slate-500">2</td>
                   <td className="py-2.5 px-4 text-slate-700">
-                    (−) Potongan DLOC — Discount for Lack of Control{' '}
-                    {!waterfall.applyDloc && <span className="text-slate-400">(Tidak diterapkan)</span>}
+                    (−) Potongan DLOC (Discount for Lack of Control){' '}
+                    {!waterfall.applyDloc && <span className="text-slate-500">(Tidak diterapkan)</span>}
                   </td>
-                  <td className="py-2.5 px-4 text-right num text-rose-700">
+                  <td className="py-2.5 px-4 text-right num text-red-700">
                     −{waterfall.step2DlocPctApplied.toFixed(2)}%
                   </td>
-                  <td className="py-2.5 px-4 text-right num text-rose-700 whitespace-nowrap">
+                  <td className="py-2.5 px-4 text-right num text-red-700 whitespace-nowrap">
                     ({formatIdr(waterfall.step2DlocDiscountRp)})
                   </td>
                 </tr>
                 <tr className="bg-slate-50/70">
-                  <td className="py-2.5 px-4 text-center text-slate-400">—</td>
+                  <td className="py-2.5 px-4 text-center text-slate-500">-</td>
                   <td className="py-2.5 px-4 font-semibold text-slate-800">
                     Marketable Minority Value (Nilai Ekuitas 100% Pasca-DLOC)
                   </td>
@@ -897,20 +896,20 @@ export const Stage4DlocDlomSection: React.FC<Stage4DlocDlomSectionProps> = ({
                 <tr>
                   <td className="py-2.5 px-4 text-center font-semibold text-slate-500">3</td>
                   <td className="py-2.5 px-4 text-slate-700">
-                    (−) Potongan DLOM — Discount for Lack of Marketability{' '}
-                    {!waterfall.applyDlom && <span className="text-slate-400">(Tidak diterapkan)</span>}
+                    (−) Potongan DLOM (Discount for Lack of Marketability){' '}
+                    {!waterfall.applyDlom && <span className="text-slate-500">(Tidak diterapkan)</span>}
                   </td>
-                  <td className="py-2.5 px-4 text-right num text-rose-700">
+                  <td className="py-2.5 px-4 text-right num text-red-700">
                     −{waterfall.step3DlomPctApplied.toFixed(2)}%
                   </td>
-                  <td className="py-2.5 px-4 text-right num text-rose-700 whitespace-nowrap">
+                  <td className="py-2.5 px-4 text-right num text-red-700 whitespace-nowrap">
                     ({formatIdr(waterfall.step3DlomDiscountRp)})
                   </td>
                 </tr>
                 <tr className="bg-blue-50/70 border-t-2 border-blue-200">
                   <td className="py-3 px-4 text-center font-bold text-blue-800">4</td>
                   <td className="py-3 px-4 font-bold text-slate-900">
-                    Nilai Pasar Wajar (FMV) Ekuitas 100% — Setelah DLOC &amp; DLOM
+                    Nilai Pasar Wajar (FMV) Ekuitas 100% (Setelah DLOC &amp; DLOM)
                   </td>
                   <td className="py-3 px-4 text-right num font-semibold text-blue-800">
                     Efektif −{waterfall.totalEffectiveDiscountPct.toFixed(2)}%
@@ -920,7 +919,7 @@ export const Stage4DlocDlomSection: React.FC<Stage4DlocDlomSectionProps> = ({
                   </td>
                 </tr>
                 <tr>
-                  <td className="py-2.5 px-4 text-center text-slate-400">—</td>
+                  <td className="py-2.5 px-4 text-center text-slate-500">-</td>
                   <td className="py-2.5 px-4 font-semibold text-slate-800">
                     Nilai Wajar per Lembar Saham (FMV / {formatNumber(waterfall.totalShares)} lembar beredar)
                   </td>
@@ -932,7 +931,7 @@ export const Stage4DlocDlomSection: React.FC<Stage4DlocDlomSectionProps> = ({
                   </td>
                 </tr>
                 <tr className="bg-emerald-50/70">
-                  <td className="py-3 px-4 text-center text-emerald-700 font-bold">★</td>
+                  <td className="py-3 px-4 text-center text-emerald-800 font-semibold">Hasil</td>
                   <td className="py-3 px-4 font-bold text-emerald-950">
                     Total Nilai Pasar Wajar Porsi Saham Dialihkan ({formatNumber(waterfall.sharesTransferred)} lembar)
                   </td>

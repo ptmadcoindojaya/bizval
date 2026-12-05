@@ -247,7 +247,15 @@ function hydrateAhuTransactionData(raw?: AhuTransactionData): AhuTransactionData
           jumlah_saham_2: normalizeNumOrEmpty(item.jumlah_saham_2),
           nilai_modal_2: normalizeNumOrEmpty(item.nilai_modal_2),
           persentase_2: normalizePct(item.persentase_2),
-          isHighlighted: Boolean(item.isHighlighted),
+          isHighlighted: Boolean(
+            item.isHighlighted ||
+              item.highlightRole === 'menyerahkan' ||
+              item.highlightRole === 'menerima'
+          ),
+          highlightRole:
+            item.highlightRole === 'menyerahkan' || item.highlightRole === 'menerima'
+              ? item.highlightRole
+              : null,
         }))
     : [];
 

@@ -5,7 +5,6 @@ import {
   RotateCcw,
   Copy,
   Check,
-  ArrowRight,
   Save,
   Scale,
   ChevronDown,
@@ -85,7 +84,7 @@ const SyncedSlider: React.FC<SyncedSliderProps> = ({
         onChange={(e) => onChange(parseFloat(e.target.value))}
         className="w-full h-1.5 bg-slate-200 rounded-lg appearance-none cursor-pointer accent-blue-700"
       />
-      {helper && <div className="text-[11px] text-slate-500 leading-snug">{helper}</div>}
+      {helper && <div className="text-xs text-slate-500 leading-snug">{helper}</div>}
     </div>
   );
 };
@@ -313,20 +312,14 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
 
   return (
     <div className="space-y-6">
-      {/* Page Header */}
       <div className="flex flex-wrap items-start justify-between gap-4">
         <div>
-          <div className="text-xs font-medium text-slate-500">
-            Tahap 5 dari 6 &middot; Tahun Penilaian T ({meta.valuationYear}) &middot; Basis SPT
-            Terakhir T-1 ({meta.lastSptYear})
-          </div>
-          <h1 className="text-xl font-semibold text-slate-900 mt-1">
+          <h1 className="text-xl font-semibold text-slate-900">
             Penghitungan Potensi Capital Gain &amp; Estimasi PPh
           </h1>
           <p className="text-sm text-slate-600 mt-1 max-w-3xl">
-            Membandingkan Total Nilai Buku / Dasar Perolehan dengan Total Nilai Wajar (FMV
-            pasca-DLOC &amp; DLOM) dari Tahap 4 untuk menghitung Capital Gain pengalihan saham dan
-            potensi PPh terutang sesuai ketentuan perpajakan yang berlaku.
+            Hitung Capital Gain dan estimasi PPh terutang dari perbandingan Nilai Buku terhadap
+            Nilai Wajar (FMV) Tahap 4.
           </p>
         </div>
 
@@ -396,28 +389,27 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
           </div>
         </div>
 
-        {/* Reference Data Strip from Identity & Stage 4 */}
         <div className="grid grid-cols-2 lg:grid-cols-4 gap-4 pb-4 border-b border-slate-100 text-xs">
           <div>
-            <div className="text-[11px] text-slate-500">Saham Beredar (100%)</div>
+            <div className="text-xs text-slate-500">Saham Beredar (100%)</div>
             <div className="num font-semibold text-slate-900 mt-0.5 whitespace-nowrap">
               {formatNumber(totalIssuedShares)} Lbr
             </div>
           </div>
           <div>
-            <div className="text-[11px] text-slate-500">Nilai Wajar / Lbr (Tahap 4 Post-Diskon)</div>
+            <div className="text-xs text-slate-500">Nilai Wajar / Lbr (Tahap 4 Post-Diskon)</div>
             <div className="num font-semibold text-blue-700 mt-0.5 whitespace-nowrap">
               {formatRpPerShare(valuation.fairValuePerShare)}
             </div>
           </div>
           <div>
-            <div className="text-[11px] text-slate-500">Nilai Nominal / Lbr (Identitas)</div>
+            <div className="text-xs text-slate-500">Nilai Nominal / Lbr (Identitas)</div>
             <div className="num font-semibold text-slate-900 mt-0.5 whitespace-nowrap">
               {formatRpWhole(meta.parValuePerShare)}
             </div>
           </div>
           <div>
-            <div className="text-[11px] text-slate-500">Nilai Buku Ekuitas T-1 / Lbr</div>
+            <div className="text-xs text-slate-500">Nilai Buku Ekuitas T-1 / Lbr</div>
             <div className="num font-semibold text-slate-900 mt-0.5 whitespace-nowrap">
               {formatRpWhole(equityBookValuePerShare)}
             </div>
@@ -523,12 +515,11 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
                   </option>
                 ))}
               </select>
-              <p className="text-[11px] text-slate-500 mt-1 leading-relaxed">
+              <p className="text-xs text-slate-500 mt-1 leading-relaxed">
                 {activeRegime.description}
               </p>
             </div>
 
-            {/* WP Badan Options */}
             {inp.taxpayerCategory === 'wp_badan_non_bursa' && !hasCustomOverride && (
               <div className="pt-2 border-t border-slate-100 space-y-3">
                 <SyncedSlider
@@ -553,8 +544,8 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
                   <span className="text-xs text-slate-700 leading-snug">
                     <span className="font-medium text-slate-900">
                       Fasilitas Pasal 31E UU PPh (Diskon Tarif 50%)
-                    </span>{' '}
-                    &mdash; tarif efektif menjadi{' '}
+                    </span>
+                    , tarif efektif menjadi{' '}
                     <span className="num font-semibold text-blue-700">
                       {formatPct(corporateRate * 0.5)}
                     </span>
@@ -608,7 +599,7 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
                 )}
 
                 {individualScheme === 'FINAL_PP55_05' && (
-                  <p className="text-[11px] text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 leading-snug">
+                  <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 rounded-md px-3 py-2 leading-snug">
                     <strong>Catatan Kepatuhan:</strong> Skema PPh Final 0,5% (PP 55/2022) bersifat
                     simulasi; capital gain pengalihan saham non-bursa pada umumnya merupakan objek
                     PPh non-final Pasal 4 ayat (1) huruf d UU PPh.
@@ -671,20 +662,18 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
           </div>
         </div>
 
-        {/* 4 Headline KPI Cards (Biz2Val Pattern) */}
         <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
-          {/* Card 1: Total Nilai Buku */}
           <div className="bg-white border border-slate-200 rounded-lg p-4 flex flex-col justify-between min-w-0">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-slate-600">Total Nilai Buku</span>
-              <span className="text-[11px] font-medium text-slate-500 whitespace-nowrap">
+              <span className="text-xs font-medium text-slate-500 whitespace-nowrap">
                 Historis
               </span>
             </div>
             <div className="num text-lg font-bold text-slate-900 mt-2.5 whitespace-nowrap">
               {formatRpWhole(taxResult.totalAcquisitionCost)}
             </div>
-            <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 text-[11px]">
+            <div className="mt-3 pt-2.5 border-t border-slate-100 flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-500">Nilai per Lembar:</span>
               <span className="num font-semibold text-slate-800 whitespace-nowrap">
                 {formatRpPerShare(taxResult.acquisitionCostPerShareUsed)}
@@ -692,18 +681,17 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
             </div>
           </div>
 
-          {/* Card 2: Total Nilai Wajar (FMV) */}
           <div className="bg-blue-50/35 border border-blue-200 rounded-lg p-4 flex flex-col justify-between min-w-0">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-medium text-blue-900">Total Nilai Wajar (FMV)</span>
-              <span className="text-[11px] font-medium text-blue-700 whitespace-nowrap">
+              <span className="text-xs font-medium text-blue-700 whitespace-nowrap">
                 Post-DLOC &amp; DLOM
               </span>
             </div>
             <div className="num text-lg font-bold text-blue-700 mt-2.5 whitespace-nowrap">
               {formatRpWhole(taxResult.fairMarketValueTransferred)}
             </div>
-            <div className="mt-3 pt-2.5 border-t border-blue-100 flex items-center justify-between gap-2 text-[11px]">
+            <div className="mt-3 pt-2.5 border-t border-blue-100 flex items-center justify-between gap-2 text-xs">
               <span className="text-slate-600">Nilai per Lembar:</span>
               <span className="num font-semibold text-blue-800 whitespace-nowrap">
                 {formatRpPerShare(taxResult.fairValuePerShareUsed)}
@@ -711,7 +699,6 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
             </div>
           </div>
 
-          {/* Card 3: Capital Gain (Objek Pajak) */}
           <div
             className={`rounded-lg p-4 flex flex-col justify-between border min-w-0 ${
               taxResult.isGainBasedOnFmv
@@ -730,7 +717,7 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
                   : 'Selisih Nilai (Loss / Impas)'}
               </span>
               <span
-                className={`text-[11px] num font-semibold whitespace-nowrap ${
+                className={`text-xs num font-semibold whitespace-nowrap ${
                   taxResult.isGainBasedOnFmv ? 'text-emerald-700' : 'text-slate-500'
                 }`}
               >
@@ -745,7 +732,7 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
               {formatRpWhole(taxResult.capitalGainBasedOnFmv)}
             </div>
             <div
-              className={`mt-3 pt-2.5 border-t flex items-center justify-between gap-2 text-[11px] ${
+              className={`mt-3 pt-2.5 border-t flex items-center justify-between gap-2 text-xs ${
                 taxResult.isGainBasedOnFmv ? 'border-emerald-100' : 'border-slate-200'
               }`}
             >
@@ -760,25 +747,24 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
             </div>
           </div>
 
-          {/* Card 4: Potensi PPh Terutang */}
           <div
             className={`rounded-lg p-4 flex flex-col justify-between border min-w-0 ${
               taxResult.estimatedPphBasedOnFmv > 0
-                ? 'bg-rose-50/40 border-rose-200'
+                ? 'bg-red-50/40 border-red-200'
                 : 'bg-emerald-50/35 border-emerald-200'
             }`}
           >
             <div className="flex items-center justify-between gap-2">
               <span
                 className={`text-xs font-medium ${
-                  taxResult.estimatedPphBasedOnFmv > 0 ? 'text-rose-900' : 'text-emerald-900'
+                  taxResult.estimatedPphBasedOnFmv > 0 ? 'text-red-900' : 'text-emerald-900'
                 }`}
               >
                 Potensi PPh Terutang
               </span>
               <span
-                className={`text-[11px] num font-semibold whitespace-nowrap ${
-                  taxResult.estimatedPphBasedOnFmv > 0 ? 'text-rose-700' : 'text-emerald-700'
+                className={`text-xs num font-semibold whitespace-nowrap ${
+                  taxResult.estimatedPphBasedOnFmv > 0 ? 'text-red-700' : 'text-emerald-700'
                 }`}
               >
                 Efektif {formatPct(taxResult.effectiveTaxRatePct, 2)}
@@ -786,20 +772,20 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
             </div>
             <div
               className={`num text-lg font-bold mt-2.5 whitespace-nowrap ${
-                taxResult.estimatedPphBasedOnFmv > 0 ? 'text-rose-700' : 'text-emerald-700'
+                taxResult.estimatedPphBasedOnFmv > 0 ? 'text-red-700' : 'text-emerald-700'
               }`}
             >
               {formatRpWhole(taxResult.estimatedPphBasedOnFmv)}
             </div>
             <div
-              className={`mt-3 pt-2.5 border-t flex items-center justify-between gap-2 text-[11px] ${
-                taxResult.estimatedPphBasedOnFmv ? 'border-rose-100' : 'border-emerald-100'
+              className={`mt-3 pt-2.5 border-t flex items-center justify-between gap-2 text-xs ${
+                taxResult.estimatedPphBasedOnFmv ? 'border-red-100' : 'border-emerald-100'
               }`}
             >
               <span className="text-slate-600">Status Subjek:</span>
               <span
                 className={`font-semibold whitespace-nowrap ${
-                  taxResult.estimatedPphBasedOnFmv > 0 ? 'text-rose-800' : 'text-emerald-800'
+                  taxResult.estimatedPphBasedOnFmv > 0 ? 'text-red-800' : 'text-emerald-800'
                 }`}
               >
                 {taxSubjectShortLabel}
@@ -914,7 +900,7 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
       <section className="bg-white border border-slate-200 rounded-lg p-5 space-y-5">
         <div className="flex flex-wrap items-center justify-between gap-2 pb-3 border-b border-slate-200">
           <div className="flex items-center gap-2">
-            <Scale className="w-4 h-4 text-rose-700 shrink-0" />
+            <Scale className="w-4 h-4 text-red-700 shrink-0" />
             <h2 className="text-sm font-semibold text-slate-900">
               Bagian 3: Rincian Mekanisme Pengenaan Pajak Penghasilan (PPh)
             </h2>
@@ -933,7 +919,7 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
           <p className="text-xs text-slate-700 leading-relaxed">
             {taxResult.taxRegimeExplanation}
           </p>
-          <p className="text-[11px] text-slate-500 leading-relaxed">
+          <p className="text-xs text-slate-500 leading-relaxed">
             Dasar hukum: {taxResult.taxRuleReference}
           </p>
         </div>
@@ -1004,7 +990,7 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
                   </td>
                   <td
                     className={`py-3.5 px-4 text-right num text-sm font-bold whitespace-nowrap ${
-                      taxResult.estimatedPphBasedOnFmv > 0 ? 'text-rose-700' : 'text-emerald-700'
+                      taxResult.estimatedPphBasedOnFmv > 0 ? 'text-red-700' : 'text-emerald-700'
                     }`}
                   >
                     {formatRpWhole(taxResult.estimatedPphBasedOnFmv)}
@@ -1031,7 +1017,7 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
                   <ChevronDown className="w-3.5 h-3.5" />
                 )}
               </button>
-              <span className="text-[11px] text-slate-500 num">
+              <span className="text-xs text-slate-500 num">
                 Total Lapisan Terpakai: {taxResult.bracketsProgressionFmv.length} dari 5
               </span>
             </div>
@@ -1083,7 +1069,7 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
                         <td className="py-2.5 px-4 text-right num whitespace-nowrap">
                           {formatNumber(Math.round(Math.max(0, taxResult.capitalGainBasedOnFmv)))}
                         </td>
-                        <td className="py-2.5 px-4 text-right num text-rose-700 whitespace-nowrap">
+                        <td className="py-2.5 px-4 text-right num text-red-700 whitespace-nowrap">
                           {formatNumber(Math.round(taxResult.estimatedPphBasedOnFmv))}
                         </td>
                       </tr>
@@ -1104,7 +1090,7 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
             <button
               type="button"
               onClick={handleCopyAuditNarrative}
-              className="text-[11px] font-medium text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 whitespace-nowrap"
+              className="text-xs font-medium text-slate-600 hover:text-slate-900 inline-flex items-center gap-1 whitespace-nowrap"
             >
               {copiedNarrative ? (
                 <>
@@ -1137,7 +1123,7 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
               {formatIdr(taxResult.capitalGainBasedOnFmv, true)}
             </span>{' '}
             dan estimasi Potensi PPh Terutang{' '}
-            <span className="num font-semibold text-rose-700">
+            <span className="num font-semibold text-red-700">
               {formatIdr(taxResult.estimatedPphBasedOnFmv, true)}
             </span>{' '}
             (tarif efektif <span className="num font-medium">{formatPct(taxResult.effectiveTaxRatePct, 2)}</span>)
@@ -1149,7 +1135,6 @@ export const Stage5TaxCapitalGain: React.FC<Stage5TaxCapitalGainProps> = ({
             className="px-4 py-2 text-xs font-medium text-white bg-slate-900 hover:bg-slate-800 rounded-md inline-flex items-center gap-1.5 whitespace-nowrap shrink-0"
           >
             Lanjut ke Tahap 6 (Draf Laporan)
-            <ArrowRight className="w-3.5 h-3.5" />
           </button>
         </div>
       )}

@@ -976,9 +976,17 @@ export function exportReportAsHtml(
           </thead>
           <tbody>
             ${ahuTable.rows
-              .map(
-                (r) => `
-              <tr${r.isHighlighted ? ' class="lpn-ahu-highlight"' : ''}>
+              .map((r) => {
+                const rowClass =
+                  r.highlightRole === 'menyerahkan'
+                    ? ' class="lpn-ahu-highlight-menyerahkan"'
+                    : r.highlightRole === 'menerima'
+                      ? ' class="lpn-ahu-highlight-menerima"'
+                      : r.isHighlighted
+                        ? ' class="lpn-ahu-highlight"'
+                        : '';
+                return `
+              <tr${rowClass}>
                 <td class="lpn-ahu-c">${r.no}</td>
                 <td class="lpn-ahu-l">${esc(r.nama)}</td>
                 <td class="lpn-ahu-l">${esc(r.alamat)}</td>
@@ -991,8 +999,8 @@ export function exportReportAsHtml(
                 <td class="lpn-ahu-r">${esc(r.saham2)}</td>
                 <td class="lpn-ahu-r">${esc(r.modal2)}</td>
                 <td class="lpn-ahu-r">${esc(r.persen2)}</td>
-              </tr>`
-              )
+              </tr>`;
+              })
               .join('')}
             <tr class="lpn-ahu-total">
               <td colspan="4" class="lpn-ahu-c">Total</td>
@@ -1189,7 +1197,9 @@ export function exportReportAsHtml(
     .lpn-ahu-l { text-align: left; }
     .lpn-ahu-r { text-align: right; font-variant-numeric: tabular-nums; }
     .lpn-ahu-npwp { word-break: break-all; }
-    .lpn-ahu-highlight td { background: #fef3c7 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    .lpn-ahu-highlight-menyerahkan td { background: #fee2e2 !important; color: #000000 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    .lpn-ahu-highlight-menerima td { background: #dcfce7 !important; color: #000000 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
+    .lpn-ahu-highlight td { background: #fef3c7 !important; color: #000000 !important; -webkit-print-color-adjust: exact !important; print-color-adjust: exact !important; }
     .lpn-ahu-total td { font-weight: 700; }
     .lpn-justify { text-align: justify; }
     .lpn-kesimpulan-box { text-align: center; margin-top: 16px; padding: 6px 12px; line-height: 1.15; }
@@ -1865,7 +1875,14 @@ export async function exportReportAsDocx(
     });
 
     const bodyRows = ahuTable.rows.map((r) => {
-      const fill = r.isHighlighted ? 'FEF3C7' : undefined;
+      const fill =
+        r.highlightRole === 'menyerahkan'
+          ? 'FEE2E2'
+          : r.highlightRole === 'menerima'
+            ? 'DCFCE7'
+            : r.isHighlighted
+              ? 'FEF3C7'
+              : undefined;
       return new TableRow({
         cantSplit: true,
         children: [

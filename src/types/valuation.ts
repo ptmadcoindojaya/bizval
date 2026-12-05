@@ -453,6 +453,8 @@ export interface AhuLegalMetadata {
   beneficialOwners?: AhuBeneficialOwnerSummary[];
 }
 
+export type AhuHighlightRole = 'menyerahkan' | 'menerima';
+
 export interface AhuShareholderEntity {
   id: string;
   nama_pemegang_saham: string;
@@ -474,6 +476,8 @@ export interface AhuShareholderEntity {
   persentase_2: number | string;
   /** Penanda sorotan warna lembut pada tabel pratinjau/cetak/LPn untuk pihak yang transaksinya diuji */
   isHighlighted?: boolean;
+  /** Peran sorotan pihak transaksi saham: menyerahkan (melepas) atau menerima */
+  highlightRole?: AhuHighlightRole | null;
 }
 
 export interface AhuTransactionData {
