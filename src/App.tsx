@@ -405,6 +405,8 @@ export default function App() {
           ...prev.stage4.inputs,
           riskFreeRatePct: coc.riskFreeRatePct,
           equityRiskPremiumPct: coc.equityRiskPremiumPct,
+          countryRiskPremiumPct:
+            coc.activeMethod === 'diskonto_michael' ? coc.countryRiskPremiumPct : 0,
           betaLevered: coc.appliedLeveredBeta,
           sizePremiumPct: coc.sizePremiumPct,
           specificCompanyRiskPct: coc.specificCompanyRiskPct,

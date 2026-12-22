@@ -139,7 +139,30 @@ export interface MacroYearSnapshot {
   sectorGrowthPct: number;
 }
 
+export type CostOfCapitalActiveMethod = 'bizval' | 'diskonto_michael';
+export type DiskontoMichaelBasis = 'auto' | 'dam' | 'idn';
+export type DiskontoMichaelCrpBasis = 'crp' | 'ds';
+export type DiskontoMichaelGrowthMode = 'kons' | 'mod' | 'atas';
+
+export interface DiskontoMichaelWaraItem {
+  label: string;
+  value: number;
+  ratePct: number;
+}
+
+export interface DiskontoMichaelConfig {
+  basis: DiskontoMichaelBasis;
+  crpBasis: DiskontoMichaelCrpBasis;
+  dsExcluded: boolean;
+  growthMode: DiskontoMichaelGrowthMode;
+  peerOverrides: Record<string, boolean>;
+  srpPct: number;
+  srpReason: string;
+  waraItems?: DiskontoMichaelWaraItem[];
+}
+
 export interface CostOfCapitalConfig {
+  activeMethod?: CostOfCapitalActiveMethod;
   erpBasis: 'rating' | 'cds';
   kdSource: 'seki_ki' | 'seki_kmk' | 'implied_8a' | 'manual';
   capitalStructureSource: 'historical_t_minus_1' | 'manual';
@@ -153,6 +176,7 @@ export interface CostOfCapitalConfig {
   kdPreTaxOverridePct?: number;
   debtWeightOverridePct?: number; // Wd (%) when capitalStructureSource === 'manual'
   autoSyncToStages3And4: boolean;
+  diskontoMichael?: DiskontoMichaelConfig;
 }
 
 export interface Stage2Data {
@@ -225,6 +249,7 @@ export interface ValuationInputs {
   // WACC / DCF Parameters
   riskFreeRatePct: number;
   equityRiskPremiumPct: number;
+  countryRiskPremiumPct?: number;
   betaLevered: number;
   sizePremiumPct: number;
   specificCompanyRiskPct: number;

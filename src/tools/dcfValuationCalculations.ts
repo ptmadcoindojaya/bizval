@@ -93,10 +93,12 @@ export function getDefaultCapitalConfig(
  * Menghitung Cost of Equity (Ke), Cost of Debt (Kd), dan WACC (Formula Legacy valuationCalculations.ts)
  */
 export function calculateWACC(config: DiscountRateConfig): FullValuationModelResult['waccBreakdown'] {
-  // 1. Cost of Equity via CAPM: Ke = Rf + (Beta * MRP) + SCRP
+  // 1. Cost of Equity via CAPM: Ke = Rf + (Beta * MRP) + CRP + SCRP
+  const crp = config.countryRiskPremiumCRP ?? 0;
   const ke =
     config.riskFreeRateRf +
     config.betaEquity * config.marketRiskPremiumMRP +
+    crp +
     config.sizeCompanyRiskPremiumSCRP;
 
   // 2. Cost of Debt After Tax: Kd = PreTax * (1 - t)
@@ -485,7 +487,11 @@ export function generateValuationTaxAuditTrail(params: {
   const isDerCompliant = maxProjectedDer <= 4.0;
   const isTerminalGReasonable = terminalConfig.longTermGrowthRateG <= Math.max(macroGdpPct, 5.5);
 
-  const justifikasiDiscountRate = `Tingkat diskonto WACC sebesar ${waccBreakdown.wacc.toFixed(2)}% (Cost of Equity ${waccBreakdown.costOfEquityKe.toFixed(2)}%, Cost of Debt setelah pajak ${waccBreakdown.costOfDebtAfterTaxKd.toFixed(2)}%) ditentukan berdasarkan Capital Asset Pricing Model (CAPM) mengacu pada data pasar Basis T-1 (${baseYear}) untuk Tahun Penilaian T (${valuationYear}). Tingkat bebas risiko (Rf = ${discountConfig.riskFreeRateRf.toFixed(2)}%) mengacu pada yield SBN RI 10 Tahun, Equity Risk Premium (MRP = ${discountConfig.marketRiskPremiumMRP.toFixed(2)}%) mengacu pada benchmark Damodaran Indonesia Basis ${baseYear}, dan Beta Ekuitas (${discountConfig.betaEquity.toFixed(2)}) mencerminkan struktur modal entitas. ${isDerCompliant ? `Rasio DER proyeksi maksimum (${maxProjectedDer.toFixed(2)}x) memenuhi batas 4:1 PMK 169/PMK.010/2015 sehingga tax shield bunga pinjaman dapat diakui penuh.` : `Perhatian: Rasio DER proyeksi maksimum (${maxProjectedDer.toFixed(2)}x) melampaui batas 4:1 PMK 169/PMK.010/2015 sehingga terdapat risiko koreksi fiskal sebagian atas beban bunga.`}`;
+  const crpNote =
+    (discountConfig.countryRiskPremiumCRP ?? 0) > 0
+      ? `, Country Risk Premium di luar beta (CRP = ${(discountConfig.countryRiskPremiumCRP ?? 0).toFixed(2)}%)`
+      : '';
+  const justifikasiDiscountRate = `Tingkat diskonto WACC sebesar ${waccBreakdown.wacc.toFixed(2)}% (Cost of Equity ${waccBreakdown.costOfEquityKe.toFixed(2)}%, Cost of Debt setelah pajak ${waccBreakdown.costOfDebtAfterTaxKd.toFixed(2)}%) ditentukan berdasarkan Capital Asset Pricing Model (CAPM) mengacu pada data pasar Basis T-1 (${baseYear}) untuk Tahun Penilaian T (${valuationYear}). Tingkat bebas risiko (Rf = ${discountConfig.riskFreeRateRf.toFixed(2)}%) mengacu pada yield SBN RI 10 Tahun, Equity Risk Premium (MRP = ${discountConfig.marketRiskPremiumMRP.toFixed(2)}%) mengacu pada benchmark Damodaran Basis ${baseYear}${crpNote}, dan Beta Ekuitas (${discountConfig.betaEquity.toFixed(2)}) mencerminkan struktur modal entitas. ${isDerCompliant ? `Rasio DER proyeksi maksimum (${maxProjectedDer.toFixed(2)}x) memenuhi batas 4:1 PMK 169/PMK.010/2015 sehingga tax shield bunga pinjaman dapat diakui penuh.` : `Perhatian: Rasio DER proyeksi maksimum (${maxProjectedDer.toFixed(2)}x) melampaui batas 4:1 PMK 169/PMK.010/2015 sehingga terdapat risiko koreksi fiskal sebagian atas beban bunga.`}`;
 
   const justifikasiTerminalGrowth = `Tingkat pertumbuhan abadi (Terminal Growth Rate / g) ditetapkan sebesar ${terminalConfig.longTermGrowthRateG.toFixed(2)}% per tahun. Berdasarkan Standar Penilaian Indonesia (SPI 330) dan PMK 172/2023, laju pertumbuhan terminal jangka panjang idealnya tidak melampaui proyeksi pertumbuhan ekonomi nominal/riil jangka panjang (PDB Basis ${baseYear}: ${macroGdpPct.toFixed(2)}%, Inflasi: ${macroInflationPct.toFixed(2)}%). ${isTerminalGReasonable ? 'Asumsi pertumbuhan terminal berada dalam rentang wajar dan defensibel untuk telaah otoritas pajak.' : 'Asumsi pertumbuhan terminal melebihi acuan PDB; penilai disarankan meninjau kembali atau menyiapkan justifikasi sektoral tambahan.'}`;
 
@@ -972,6 +978,7 @@ export function computeStage4FullBundle(params: {
     riskFreeRateRf: effectiveStage4Inputs.riskFreeRatePct,
     betaEquity: effectiveStage4Inputs.betaLevered,
     marketRiskPremiumMRP: effectiveStage4Inputs.equityRiskPremiumPct,
+    countryRiskPremiumCRP: effectiveStage4Inputs.countryRiskPremiumPct ?? 0,
     sizeCompanyRiskPremiumSCRP: Number(
       (
         effectiveStage4Inputs.sizePremiumPct + effectiveStage4Inputs.specificCompanyRiskPct

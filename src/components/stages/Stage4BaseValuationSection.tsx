@@ -177,6 +177,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
     const stage2Keys: Array<keyof ValuationInputs> = [
       'riskFreeRatePct',
       'equityRiskPremiumPct',
+      'countryRiskPremiumPct',
       'betaLevered',
       'sizePremiumPct',
       'specificCompanyRiskPct',
@@ -241,6 +242,10 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
           ...prev.stage4.inputs,
           riskFreeRatePct: costOfCapital.riskFreeRatePct,
           equityRiskPremiumPct: costOfCapital.equityRiskPremiumPct,
+          countryRiskPremiumPct:
+            costOfCapital.activeMethod === 'diskonto_michael'
+              ? costOfCapital.countryRiskPremiumPct
+              : 0,
           betaLevered: costOfCapital.appliedLeveredBeta,
           sizePremiumPct: costOfCapital.sizePremiumPct,
           specificCompanyRiskPct: costOfCapital.specificCompanyRiskPct,
@@ -477,7 +482,7 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
             </span>
             <span className="text-xs text-slate-500">
               {isSyncedFromStage2
-                ? '(Tersinkron otomatis dari Tahap 2)'
+                ? `(Tersinkron otomatis dari Tahap 2: ${costOfCapital.activeMethodLabel})`
                 : '(Override manual aktif)'}
             </span>
           </div>
@@ -494,7 +499,11 @@ export const Stage4BaseValuationSection: React.FC<Stage4BaseValuationSectionProp
               <p className="text-xs text-slate-600">
                 Ke = Rf ({effectiveInputs.riskFreeRatePct.toFixed(2)}%) + β (
                 {effectiveInputs.betaLevered.toFixed(2)}) × ERP (
-                {effectiveInputs.equityRiskPremiumPct.toFixed(2)}%) + SCRP (
+                {effectiveInputs.equityRiskPremiumPct.toFixed(2)}%)
+                {(effectiveInputs.countryRiskPremiumPct ?? 0) > 0 && (
+                  <> + CRP ({(effectiveInputs.countryRiskPremiumPct ?? 0).toFixed(2)}%)</>
+                )}{' '}
+                + SCRP (
                 {(effectiveInputs.sizePremiumPct + effectiveInputs.specificCompanyRiskPct).toFixed(2)}%) ={' '}
                 <strong className="text-slate-900 num">{dcfModel.waccBreakdown.costOfEquityKe.toFixed(2)}%</strong> ·
                 WACC = <strong className="text-blue-700 num">{dcfModel.waccBreakdown.wacc.toFixed(2)}%</strong>

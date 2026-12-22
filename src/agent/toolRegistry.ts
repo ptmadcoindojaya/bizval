@@ -292,7 +292,7 @@ export function executeDeterministicStageTool(
             executedAt: nowIso,
             durationMs,
             status: coc.pmk169Compliant ? 'success' : 'warning',
-            summary: `Basis T-1 (${snapshot.macroBenchmark.macroReferenceYear}) untuk T (${snapshot.macroBenchmark.valuationYear}): βL ${coc.appliedLeveredBeta.toFixed(2)}, Ke ${coc.costOfEquityPct.toFixed(2)}%, Kd(at) ${coc.costOfDebtAfterTaxPct.toFixed(2)}%, WACC ${coc.waccPct.toFixed(2)}% · SE-2/PJ/2026: ${se2.category.code} Kondisi ${se2.condition.conditionNumber} (${se2.selectedApproach}, ceklis ${se2.checkedCount}/${se2.totalItems}).`,
+            summary: `Metode ${coc.activeMethodLabel} · Basis T-1 (${snapshot.macroBenchmark.macroReferenceYear}) untuk T (${snapshot.macroBenchmark.valuationYear}): βL ${coc.appliedLeveredBeta.toFixed(2)}, Ke ${coc.costOfEquityPct.toFixed(2)}%, Kd(at) ${coc.costOfDebtAfterTaxPct.toFixed(2)}%, WACC ${coc.waccPct.toFixed(2)}% · SE-2/PJ/2026: ${se2.category.code} Kondisi ${se2.condition.conditionNumber} (${se2.selectedApproach}, ceklis ${se2.checkedCount}/${se2.totalItems}).`,
           },
         ],
         deterministicPayload: {
@@ -312,6 +312,8 @@ export function executeDeterministicStageTool(
           sekiLendingRateKiPct: snapshot.macroBenchmark.sekiLendingRateKiPct,
           valuationMacro: snapshot.macroBenchmark.valuationMacro,
           costOfCapitalTMinus1: {
+            activeMethod: coc.activeMethod,
+            activeMethodLabel: coc.activeMethodLabel,
             historicalBaseYearUsed: coc.historicalBaseYearUsed,
             capitalStructureSource: coc.capitalStructureSource,
             interestBearingDebtTMinus1: coc.interestBearingDebtTMinus1,
@@ -335,6 +337,7 @@ export function executeDeterministicStageTool(
             riskFreeRatePct: coc.riskFreeRatePct,
             erpBasis: coc.erpBasis,
             equityRiskPremiumPct: coc.equityRiskPremiumPct,
+            countryRiskPremiumPct: coc.countryRiskPremiumPct,
             sizePremiumPct: coc.sizePremiumPct,
             specificCompanyRiskPct: coc.specificCompanyRiskPct,
             costOfEquityPct: coc.costOfEquityPct,

@@ -389,6 +389,7 @@ export function createEmptyProject(session: SessionMetadata, customName?: string
       sekiSectorId: 39,
       damodaranSector: 'Retail (Distributors)',
       costOfCapitalConfig: {
+        activeMethod: 'bizval',
         erpBasis: 'rating',
         kdSource: 'seki_ki',
         capitalStructureSource: 'historical_t_minus_1',
@@ -550,6 +551,7 @@ export function hydrateProject(raw: ValuationProject): ValuationProject {
       sekiSectorId,
       damodaranSector,
       costOfCapitalConfig: {
+        activeMethod: raw.stage2?.costOfCapitalConfig?.activeMethod ?? 'bizval',
         erpBasis: raw.stage2?.costOfCapitalConfig?.erpBasis ?? 'rating',
         kdSource: raw.stage2?.costOfCapitalConfig?.kdSource ?? 'seki_ki',
         capitalStructureSource:

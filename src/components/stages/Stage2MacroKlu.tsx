@@ -24,6 +24,7 @@ import { CostOfCapitalConfig, ValuationProject } from '../../types/valuation';
 import { MacroBenchmarkComparison } from '../../tools/macroKluRegistry';
 import { evaluateSe2ChecklistSummary } from '../../data/se2Pj2026BusinessMatrix';
 import { Stage2Se2ClassificationTab } from './Stage2Se2ClassificationTab';
+import { Stage2DiskontoMichaelTab } from './Stage2DiskontoMichaelTab';
 import {
   Stage2ComparisonRow,
   Stage2CostOfCapitalResult,
@@ -63,7 +64,9 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
   onEditIdentity,
   onSyncMacroToValuation,
 }) => {
-  const [activeTab, setActiveTab] = useState<'macro_wacc' | 'se2_classification'>('macro_wacc');
+  const [activeTab, setActiveTab] = useState<
+    'macro_wacc' | 'se2_classification' | 'diskonto_michael'
+  >('macro_wacc');
   const { klu, valuationMacro } = benchmark;
   const meta = project.metadata;
   const se2Summary = evaluateSe2ChecklistSummary(project.stage2.se2Classification);
@@ -221,6 +224,25 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
             <ClipboardCheck className="w-3.5 h-3.5" />
             Kategori &amp; Kondisi (SE-2/PJ/2026)
           </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeTab === 'diskonto_michael'}
+            onClick={() => setActiveTab('diskonto_michael')}
+            className={`px-3.5 py-1.5 text-xs font-medium rounded-md transition-colors inline-flex items-center gap-1.5 whitespace-nowrap cursor-pointer ${
+              activeTab === 'diskonto_michael'
+                ? 'bg-white text-slate-900 shadow-xs'
+                : 'text-slate-600 hover:text-slate-900'
+            }`}
+          >
+            <Calculator className="w-3.5 h-3.5" />
+            Diskonto Michael
+            {costOfCapital.activeMethod === 'diskonto_michael' && (
+              <span className="ml-0.5 px-1.5 py-0.5 text-[10px] font-semibold rounded bg-emerald-100 text-emerald-800">
+                Aktif
+              </span>
+            )}
+          </button>
         </div>
 
         <div className="text-xs text-slate-500 flex items-center gap-2 whitespace-nowrap">
@@ -243,6 +265,12 @@ export const Stage2MacroKlu: React.FC<Stage2MacroKluProps> = ({
         <Stage2Se2ClassificationTab
           project={project}
           benchmark={benchmark}
+          onChangeProject={onChangeProject}
+        />
+      ) : activeTab === 'diskonto_michael' ? (
+        <Stage2DiskontoMichaelTab
+          project={project}
+          costOfCapital={costOfCapital}
           onChangeProject={onChangeProject}
         />
       ) : (

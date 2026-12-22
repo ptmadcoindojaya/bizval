@@ -18,6 +18,7 @@ export interface DiscountRateConfig {
   riskFreeRateRf: number; // Yield SBN 10 Tahun RI (Basis T-1)
   betaEquity: number; // Beta saham tertimbang / re-levered Hamada (Basis T-1)
   marketRiskPremiumMRP: number; // Equity Risk Premium Indonesia (Damodaran Basis T-1)
+  countryRiskPremiumCRP?: number; // Country Risk Premium di luar beta (Diskonto Michael)
   sizeCompanyRiskPremiumSCRP: number; // Size Premium + Specific Company Risk Premium
 
   // 2. Cost of Debt

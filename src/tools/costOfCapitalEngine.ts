@@ -1,5 +1,6 @@
 import {
   ComputedYearMetrics,
+  CostOfCapitalActiveMethod,
   CostOfCapitalConfig,
   HistoricalYearRecord,
   ProjectionAssumptions,
@@ -7,6 +8,10 @@ import {
 } from '../types/valuation';
 import { calculateHamadaReleveredBeta } from '../data/damodaranData';
 import { MacroBenchmarkComparison } from './macroKluRegistry';
+import {
+  computeDiskontoMichael,
+  DiskontoMichaelResult,
+} from './diskontoMichaelEngine';
 
 export interface Stage2ComparisonRow {
   id: string;
@@ -19,7 +24,22 @@ export interface Stage2ComparisonRow {
   interpretation: string;
 }
 
+export interface Stage2BizvalBaselineSummary {
+  appliedUnleveredBeta: number;
+  appliedDebtToEquityPct: number;
+  appliedLeveredBeta: number;
+  riskFreeRatePct: number;
+  costOfEquityPct: number;
+  costOfDebtPreTaxPct: number;
+  costOfDebtAfterTaxPct: number;
+  waccPct: number;
+  suggestedStartGrowthPct: number;
+  suggestedTerminalGrowthPct: number;
+}
+
 export interface Stage2CostOfCapitalResult {
+  activeMethod: CostOfCapitalActiveMethod;
+  activeMethodLabel: string;
   valuationYear: number;
   referenceYear: number; // T-1
   hasHistoricalTMinus1Data: boolean;
@@ -82,6 +102,9 @@ export interface Stage2CostOfCapitalResult {
     suggestedKePct: number;
     notes: string[];
   };
+  // Always-available baseline Bizval & Diskonto Michael snapshots for side-by-side comparison
+  bizvalSummary: Stage2BizvalBaselineSummary;
+  diskontoMichael: DiskontoMichaelResult;
 }
 
 export function getDefaultCostOfCapitalConfig(
@@ -89,6 +112,7 @@ export function getDefaultCostOfCapitalConfig(
   fallbackSpecificRiskPct = 1.5
 ): CostOfCapitalConfig {
   return {
+    activeMethod: 'bizval',
     erpBasis: 'rating',
     kdSource: 'seki_ki',
     capitalStructureSource: 'historical_t_minus_1',
@@ -478,7 +502,110 @@ export function computeStage2CostOfCapital(params: {
     `Tahap 4 (Valuasi DCF): Terapkan Beta Re-levered ${appliedLeveredBeta.toFixed(2)}, Cost of Equity ${costOfEquityPct.toFixed(2)}%, Kd after-tax ${costOfDebtAfterTaxPct.toFixed(2)}%, dan WACC ${waccPct.toFixed(2)}% (Wd ${appliedWdPct.toFixed(1)}% / We ${appliedWePct.toFixed(1)}%).`,
   ];
 
+  const bizvalSummary: Stage2BizvalBaselineSummary = {
+    appliedUnleveredBeta,
+    appliedDebtToEquityPct,
+    appliedLeveredBeta,
+    riskFreeRatePct,
+    costOfEquityPct,
+    costOfDebtPreTaxPct,
+    costOfDebtAfterTaxPct,
+    waccPct,
+    suggestedStartGrowthPct,
+    suggestedTerminalGrowthPct,
+  };
+
+  const diskontoMichael = computeDiskontoMichael({
+    damodaranSector: macroBenchmark.damodaranSector,
+    referenceYear: refYear,
+    valuationYear: valYear,
+    config: cfg.diskontoMichael,
+    corporateTaxRatePct,
+    fallbackRfPct: macroBenchmark.valuationMacro.govtBond10YPct,
+    fallbackKdPct: sekiKiRatePct,
+  });
+
+  const activeMethod: CostOfCapitalActiveMethod =
+    cfg.activeMethod === 'diskonto_michael' ? 'diskonto_michael' : 'bizval';
+
+  if (activeMethod === 'diskonto_michael') {
+    const dm = diskontoMichael.aligned;
+    const dmStartGrowth = Number(diskontoMichael.growthResult.pendek.toFixed(1));
+    const dmTerminalGrowth = Number(diskontoMichael.growthResult.pilih.toFixed(1));
+    const dmTaxShieldBenefitPct = Number((dm.kdPreTaxPct - dm.kdAfterTaxPct).toFixed(2));
+    const dmHamadaFormula = `βL = ${dm.bu.toFixed(3)} × [1 + (1 − ${corporateTaxRatePct.toFixed(1)}%) × ${dm.deRatio.toFixed(3)}] = ${dm.bl.toFixed(2)} (Diskonto Michael · ${diskontoMichael.effectiveBasis === 'idn' ? 'BEI' : 'Damodaran'})`;
+
+    const dmNotes: string[] = [
+      `Metode Aktif: Diskonto Michael (${diskontoMichael.effectiveBasisLabel}). Rf efektif ${dm.rfPct.toFixed(2)}% (SUN ${diskontoMichael.sunRawPct.toFixed(2)}%${diskontoMichael.config.dsExcluded ? ` − DS ${diskontoMichael.dsAppliedPct.toFixed(2)}%` : ', tanpa pengurangan DS'}).`,
+      `CAPM Diskonto Michael (CRP di luar βL): Ke = Rf (${dm.rfPct.toFixed(2)}%) + βL (${dm.bl.toFixed(2)}) × ERP pasar matang (${dm.matureErpPct.toFixed(2)}%) + ${diskontoMichael.config.crpBasis === 'ds' ? 'DS' : 'CRP'} (${dm.crpPct.toFixed(2)}%) + SRP (${dm.srpPct.toFixed(2)}%) = ${dm.kePct.toFixed(2)}%.`,
+      `WACC Diskonto Michael: ${dm.waccPct.toFixed(2)}% (We ${dm.wePct.toFixed(1)}% / Wd ${dm.wdPct.toFixed(1)}%, Kd pre-tax ${dm.kdPreTaxPct.toFixed(2)}%, Kd after-tax ${dm.kdAfterTaxPct.toFixed(2)}%) · Pertumbuhan awal ${dmStartGrowth.toFixed(1)}% dan going concern g = ${dmTerminalGrowth.toFixed(1)}%.`,
+    ];
+
+    return {
+      activeMethod: 'diskonto_michael',
+      activeMethodLabel: `Diskonto Michael (${diskontoMichael.effectiveBasis === 'idn' ? 'Basis BEI' : 'Basis Damodaran'})`,
+      valuationYear: valYear,
+      referenceYear: refYear,
+      hasHistoricalTMinus1Data,
+      historicalBaseYearUsed,
+      interestBearingDebtTMinus1,
+      totalLiabilitiesTMinus1,
+      totalEquityTMinus1,
+      interestExpenseTMinus1,
+      historicalDebtToEquityPct,
+      accountingDerRatio,
+      pmk169Compliant,
+      historicalWdPct,
+      historicalWePct,
+      capitalStructureSource: useManualCap ? 'manual' : 'historical_t_minus_1',
+      appliedDebtToEquityPct: dm.dePct,
+      appliedWdPct: dm.wdPct,
+      appliedWePct: dm.wePct,
+      damodaranUnleveredBeta,
+      damodaranRawBeta,
+      damodaranDeRatioPct,
+      appliedUnleveredBeta: Number(dm.bu.toFixed(2)),
+      corporateTaxRatePct,
+      computedReleveredBeta: dm.bl,
+      appliedLeveredBeta: dm.bl,
+      hamadaFormulaString: dmHamadaFormula,
+      isBetaOverridden: false,
+      riskFreeRatePct: dm.rfPct,
+      erpBasis,
+      equityRiskPremiumPct: dm.matureErpPct,
+      countryRiskPremiumPct: dm.crpPct,
+      sizePremiumPct: 0,
+      specificCompanyRiskPct: dm.srpPct,
+      costOfEquityPct: dm.kePct,
+      equitySpreadOverRfPct: Number((dm.kePct - dm.rfPct).toFixed(2)),
+      kdSource: 'seki_ki',
+      impliedKdPreTaxFrom8APct,
+      sekiKiRatePct: dm.kdPreTaxPct,
+      sekiKmkRatePct: Number(diskontoMichael.sekiKmkPct.toFixed(2)),
+      costOfDebtPreTaxPct: dm.kdPreTaxPct,
+      taxShieldBenefitPct: dmTaxShieldBenefitPct,
+      costOfDebtAfterTaxPct: dm.kdAfterTaxPct,
+      taxShieldNote,
+      waccPct: dm.waccPct,
+      waccSpreadOverRfPct: Number((dm.waccPct - dm.rfPct).toFixed(2)),
+      autoSyncToStages3And4: cfg.autoSyncToStages3And4 !== false,
+      comparisonRows,
+      stage3And4Recommendations: {
+        suggestedStartGrowthPct: dmStartGrowth,
+        suggestedTerminalGrowthPct: dmTerminalGrowth,
+        suggestedInterestRatePct: dm.kdPreTaxPct,
+        suggestedWaccPct: dm.waccPct,
+        suggestedKePct: dm.kePct,
+        notes: dmNotes,
+      },
+      bizvalSummary,
+      diskontoMichael,
+    };
+  }
+
   return {
+    activeMethod: 'bizval',
+    activeMethodLabel: 'Bizval (CAPM Standar)',
     valuationYear: valYear,
     referenceYear: refYear,
     hasHistoricalTMinus1Data,
@@ -533,6 +660,8 @@ export function computeStage2CostOfCapital(params: {
       suggestedKePct: costOfEquityPct,
       notes: recNotes,
     },
+    bizvalSummary,
+    diskontoMichael,
   };
 }
 
@@ -569,6 +698,10 @@ export function resolveEffectiveStage4Inputs(
     ...rawInputs,
     riskFreeRatePct: costOfCapital.riskFreeRatePct,
     equityRiskPremiumPct: costOfCapital.equityRiskPremiumPct,
+    countryRiskPremiumPct:
+      costOfCapital.activeMethod === 'diskonto_michael'
+        ? costOfCapital.countryRiskPremiumPct
+        : 0,
     betaLevered: costOfCapital.appliedLeveredBeta,
     sizePremiumPct: costOfCapital.sizePremiumPct,
     specificCompanyRiskPct: costOfCapital.specificCompanyRiskPct,
